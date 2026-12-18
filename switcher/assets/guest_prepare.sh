@@ -92,7 +92,8 @@ for need in services_patched.jar $(awk '$2 == "oplus-services_patched.jar" || $2
                                         $2 == "framework_patched.jar" || $2 == "miui-wifi-service_patched.jar" || $2 == "miui-telephony-common_patched.jar" ||
                                         $2 == "libcamera_client_patched.so" || $2 == "libcameracompatbilityinfo_patched.so" ||
                                         $2 == "framework_patched_oneui95.jar" || $2 == "libcamera_client_patched_oneui95.so" ||
-                                        $2 == "framework_patched_oneui8.jar" || $2 == "framework_patched_oneui85.jar" ||
+                                        $2 == "framework_patched_oneui7.jar" || $2 == "framework_patched_oneui8.jar" || $2 == "framework_patched_oneui85.jar" ||
+                                        $2 == "libbinder64_ap3a.so" || $2 == "libo_arm64.so" || $2 == "libbinder32_ap3a.so" || $2 == "libo_arm32.so" ||
                                         $2 == "service-bluetooth_patched.jar" ||
                                         $2 == "libsurfaceflinger_patched.so" || $2 == "telephony-common_patched.jar" ||
                                         $2 == "vivo-services_patched.jar" || $2 == "vivo-telephony-common-platform-ex_patched.jar" ||
@@ -1783,6 +1784,50 @@ if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; t
             NEED_SB=1
             if [ ! -e /system/lib64/libsoundboostereq_legacy.so ] && [ -e "$ROOTFS/system/lib64/libsoundboostereq_legacy.so" ]; then
                 SB_HIDE_EQ=1
+            fi
+        fi
+    fi
+fi
+# Native IServiceManager AP3A translator (libbinder{64,32}_ap3a.so + libo.so) for running
+# unmodified prebuilt Android 15 QPR1+/16/17 AOSP or OEM GSIs on One UI 7 (SDK 35 AP3A) hosts.
+# libo.so is staged into /system/system_ext/lib{64,} (which every default/system linker namespace
+# searches) via a tiny tmpfs bind-copy so it works even on kernels without overlayfs (kernel 5.4).
+if [ -f "$STAGE/libbinder64_ap3a.so" ] && [ -f "$STAGE/libo_arm64.so" ] && [ -f "$ROOTFS/system/lib64/libbinder.so" ]; then
+    SEXT_L64="$ROOTFS/system/system_ext/lib64"
+    [ -d "$SEXT_L64" ] || SEXT_L64="$ROOTFS/system_ext/lib64"
+    if [ -d "$SEXT_L64" ]; then
+        L64_T="$STAGE/ap3a_sext_lib64"
+        mkdir -p "$L64_T"
+        mount | grep -q " $L64_T " || { $BB mount -t tmpfs -o size=64m,mode=755 tmpfs "$L64_T" && $BB mount --make-private "$L64_T" 2>/dev/null; }
+        rm -rf "$L64_T"/* 2>/dev/null || true
+        if cp -a "$SEXT_L64/." "$L64_T/" 2>/dev/null && cp "$STAGE/libo_arm64.so" "$L64_T/libo.so" &&
+           chown 0:0 "$L64_T/libo.so" && chmod 644 "$L64_T/libo.so"; then
+            $BB chcon u:object_r:system_lib_file:s0 "$L64_T/libo.so" 2>/dev/null || true
+            $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
+            if $BB mount --bind "$L64_T" "$SEXT_L64" &&
+               $BB mount --bind "$STAGE/libbinder64_ap3a.so" "$ROOTFS/system/lib64/libbinder.so"; then
+                echo "AP3A ServiceManager bridge: bound 64-bit libbinder.so + libo.so in $SEXT_L64"
+            else
+                echo "!!! AP3A ServiceManager bridge: 64-bit bind failed"
+            fi
+        fi
+    fi
+    if [ -f "$STAGE/libbinder32_ap3a.so" ] && [ -f "$STAGE/libo_arm32.so" ] && [ -f "$ROOTFS/system/lib/libbinder.so" ]; then
+        SEXT_L32="$ROOTFS/system/system_ext/lib"
+        [ -d "$SEXT_L32" ] || SEXT_L32="$ROOTFS/system_ext/lib"
+        if [ -d "$SEXT_L32" ]; then
+            L32_T="$STAGE/ap3a_sext_lib32"
+            mkdir -p "$L32_T"
+            mount | grep -q " $L32_T " || { $BB mount -t tmpfs -o size=32m,mode=755 tmpfs "$L32_T" && $BB mount --make-private "$L32_T" 2>/dev/null; }
+            rm -rf "$L32_T"/* 2>/dev/null || true
+            if cp -a "$SEXT_L32/." "$L32_T/" 2>/dev/null && cp "$STAGE/libo_arm32.so" "$L32_T/libo.so" &&
+               chown 0:0 "$L32_T/libo.so" && chmod 644 "$L32_T/libo.so"; then
+                $BB chcon u:object_r:system_lib_file:s0 "$L32_T/libo.so" 2>/dev/null || true
+                $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
+                if $BB mount --bind "$L32_T" "$SEXT_L32" &&
+                   $BB mount --bind "$STAGE/libbinder32_ap3a.so" "$ROOTFS/system/lib/libbinder.so"; then
+                    echo "AP3A ServiceManager bridge: bound 32-bit libbinder.so + libo.so in $SEXT_L32"
+                fi
             fi
         fi
     fi

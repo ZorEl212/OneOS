@@ -48,9 +48,10 @@ P="$ROOT/switcher/patches"
 SERVICES_CHAIN="$P/a16_connectivity_compat.py $P/a16_call_listener_stub.py $P/a16_bootphase_connectivity.py $P/guest_prox_hover.py $P/guest_seh_touch_refresh.py $P/guest_face_own.py $P/coloros_sc_brightness_auto.py $P/guest_udfps_hidl_location.py $P/guest_samsung_extended_brightness.py"
 TELEPHONY_CHAIN="$P/a16_connectivity_compat.py $P/guest_signal_gate.py"
 FRAMEWORK_CHAIN="$P/a16_connectivity_compat.py"
-if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
-    FRAMEWORK_CHAIN="$FRAMEWORK_CHAIN $P/a15_servicemanager.py"
-fi
+# For One UI 7 (AP3A) hosts, determine below whether libbinder.so needs native libo.so translation
+# (prebuilt/OEM GSIs) or already uses AP3A slots from source (in which case a15_servicemanager.py
+# handles Java ServiceManager). Never enable both together (would double-translate Java calls).
+A15_LIBBINDER_PATCHED=0
 # PackageSets.A16_EXTRA_PAYLOADS.
 EXTRA_PAYLOADS="conscrypt profiling os.statsd media media.swcodec resolv ipsec uwb devicelock scheduling neuralnetworks tzdata uprobestats"
 for j in services_patched.jar framework_patched.jar telephony-common_patched.jar guards.txt; do
@@ -121,6 +122,30 @@ put() {
 for f in framework_patched_oneui95.jar libcamera_client_patched_oneui95.so; do
     if [ -e "$OUT/$f" ]; then rm -f "$OUT/$f"; echo "removed $f (One UI 9.5 phones only)"; fi
 done
+
+if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
+    img_dump /system/lib64/libbinder.so "$WORK/libbinder64.so"
+    if [ -s "$WORK/libbinder64.so" ]; then
+        st64=$(python3 -I "$P/patch_libbinder_ap3a.py" "$WORK/libbinder64.so" "$WORK/libbinder64_ap3a.so")
+        if [ "$st64" = PATCHED ] && [ -s "$WORK/libbinder64_ap3a.so" ]; then
+            A15_LIBBINDER_PATCHED=1
+            put libbinder64_ap3a.so "$WORK/libbinder64_ap3a.so"
+            cp "$ROOT/switcher/assets/libo_arm64.so" "$WORK/libo_arm64.so" && put libo_arm64.so "$WORK/libo_arm64.so"
+            img_dump /system/lib/libbinder.so "$WORK/libbinder32.so"
+            if [ -s "$WORK/libbinder32.so" ]; then
+                st32=$(python3 -I "$P/patch_libbinder_ap3a.py" "$WORK/libbinder32.so" "$WORK/libbinder32_ap3a.so")
+                if [ "$st32" = PATCHED ] && [ -s "$WORK/libbinder32_ap3a.so" ]; then
+                    put libbinder32_ap3a.so "$WORK/libbinder32_ap3a.so"
+                    cp "$ROOT/switcher/assets/libo_arm32.so" "$WORK/libo_arm32.so" && put libo_arm32.so "$WORK/libo_arm32.so"
+                fi
+            fi
+            echo "One UI 7 (AP3A): staged libbinder64_ap3a.so + libo_arm64.so (native+Java ISM bridge; skipping a15_servicemanager.py)"
+        else
+            FRAMEWORK_CHAIN="$FRAMEWORK_CHAIN $P/a15_servicemanager.py"
+            echo "One UI 7 (AP3A): guest libbinder.so already AP3A-slot; enabling a15_servicemanager.py for Java"
+        fi
+    fi
+fi
 
 # <jar> <patchers>: the source set's jar through the chain.
 patch_jar() {
@@ -282,6 +307,8 @@ fi
 NEW_GUARDS="services_patched.jar framework_patched.jar telephony-common_patched.jar framework_patched_oneui8.jar framework_patched_oneui85.jar"
 if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
     NEW_GUARDS="$NEW_GUARDS framework_patched_oneui7.jar"
+    [ "$A15_LIBBINDER_PATCHED" = 1 ] && NEW_GUARDS="$NEW_GUARDS libbinder64_ap3a.so libo_arm64.so"
+    [ "$A15_LIBBINDER_PATCHED" = 1 ] && [ -f "$OUT/libbinder32_ap3a.so" ] && NEW_GUARDS="$NEW_GUARDS libbinder32_ap3a.so libo_arm32.so"
 fi
 {
     awk -v drop=" $NEW_GUARDS framework_patched_oneui95.jar libcamera_client_patched_oneui95.so " \
