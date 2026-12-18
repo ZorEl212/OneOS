@@ -5896,6 +5896,16 @@ if [ -f "$STAGE/OneOSNoHidlBiometrics.apk" ] && [ ! -L "$STAGE/OneOSNoHidlBiomet
         OEM_FILES="$OEM_FILES overlay/OneOSNoHidlBiometrics.apk" &&
         echo "Biometrics: OriginOS's HIDL sensor list emptied, the phone's AIDL fingerprint HAL only (OneOSNoHidlBiometrics.apk)"
 fi
+rm -f "$STAGE/oem/overlay/OneOSHidlBiometrics.apk"
+if [ -f "$STAGE/OneOSHidlBiometrics.apk" ] && [ ! -L "$STAGE/OneOSHidlBiometrics.apk" ] &&
+   [ "${ONEOS_GUEST_BIOMETRICS:-1}" = 1 ] &&
+   lshal --neat -i 2>/dev/null | grep -q 'android.hardware.biometrics.fingerprint@2'; then
+    mkdir -p "$STAGE/oem/overlay" &&
+        cp "$STAGE/OneOSHidlBiometrics.apk" "$STAGE/oem/overlay/" &&
+        chmod 755 "$STAGE/oem" "$STAGE/oem/overlay" && chmod 644 "$STAGE/oem/overlay/OneOSHidlBiometrics.apk" &&
+        OEM_FILES="$OEM_FILES overlay/OneOSHidlBiometrics.apk" &&
+        echo "Biometrics: HIDL fingerprint sensor declared for generic GSI (OneOSHidlBiometrics.apk)"
+fi
 # PixelOS's screen corners at this phone's radius (0.5.36, switcher/overlays/pixel_corners): its
 # SystemUI's corner images are AOSP's 8 dp, so apps rounding to the display's radius (One UI's,
 # 118 px on the A36) left grey corners the panel did not hide (owner, A36: "that grey area is coming
@@ -6642,14 +6652,15 @@ if [ $FPO_HIDL = 1 ]; then
         rm -f "$STAGE"/data/system/users/0/settings_fingerprint*.xml
         [ "$fph_old" -gt 0 ] && echo "Guest biometrics: the guest's earlier fingerprint list removed ($fph_old file(s)); add fingerprints in the guest"
     fi
-    # The HAL's folder for group 90, made like One UI's User_0 (owner, mode, label); never through a link.
-    FPH=/data/vendor/biometrics/fp
-    if [ -d $FPH/User_0 ] && [ ! -L $FPH/User_0 ] && [ ! -L $FPH/User_90 ] && [ ! -d $FPH/User_90 ]; then
-        mkdir $FPH/User_90 && chown "$(stat -c %u:%g $FPH/User_0)" $FPH/User_90 &&
-            chmod "$(stat -c %a $FPH/User_0)" $FPH/User_90 &&
-            $BB chcon "$(ls -Zd $FPH/User_0 | awk '{print $1}')" $FPH/User_90 2>/dev/null
-        echo "Guest biometrics: $FPH/User_90 made for the guest's group ($(ls -ldZ $FPH/User_90 2>/dev/null | awk '{print $1, $3, $4, $5}'))"
-    fi
+    # The HAL's folder for group 90, made like One UI's User_0 (or its parent if User_0 is absent); never through a link.
+    for FPH in /data/vendor/biometrics/fp /data/vendor/biometrics/info; do
+        [ -d "$FPH" ] && [ ! -L "$FPH" ] && [ ! -L "$FPH/User_90" ] && [ ! -d "$FPH/User_90" ] || continue
+        FPH_REF="$FPH"; [ -d "$FPH/User_0" ] && [ ! -L "$FPH/User_0" ] && FPH_REF="$FPH/User_0"
+        mkdir "$FPH/User_90" && chown "$(stat -c %u:%g "$FPH_REF")" "$FPH/User_90" &&
+            chmod "$(stat -c %a "$FPH_REF")" "$FPH/User_90" &&
+            $BB chcon "$(ls -Zd "$FPH_REF" | awk '{print $1}')" "$FPH/User_90" 2>/dev/null
+        echo "Guest biometrics: $FPH/User_90 made for the guest's group ($(ls -ldZ "$FPH/User_90" 2>/dev/null | awk '{print $1, $3, $4, $5}'))"
+    done
 elif [ ! -L "$FPO_HIDL_FLAG" ]; then
     rm -f "$FPO_HIDL_FLAG"
 fi
@@ -10679,6 +10690,7 @@ mount_payload "healthfitness" "com.android.healthfitness"
 mount_payload "ondevicepersonalization" "com.android.ondevicepersonalization"
 mount_payload "configinfrastructure" "com.android.configinfrastructure"
 mount_payload "bt" "com.android.bt"
+mount_payload "btservices" "com.android.btservices"
 # The image's own copies of modules One UI's build cannot serve it, only when
 # make-overlays.sh staged them (Pixel: android.telecom lives in telephonycore;
 # conscrypt and profiling match its ART and framework). Never extracted here.
@@ -11395,6 +11407,36 @@ pass == 2 {
         echo "!!! WARNING: guest linker config not made ($(head -c 300 "$STAGE/ld.config.guest.log" 2>/dev/null)); One UI's stays"
     fi
 fi
+# Host Play System APEX updates can rename JNI libraries (e.g. libicing.so -> libicing_anywhere.so
+# in com.android.appsearch) or omit guest-only APEX JNI entries in /linkerconfig/apex.libraries.config.txt.
+# Bind a guest copy with the guest payloads' JNI libraries added ($ROOTFS/linkerconfig is rslave).
+GALC="$ROOTFS/linkerconfig/apex.libraries.config.txt"
+if [ -f "$GALC" ]; then
+    cp "$GALC" "$STAGE/apex.libraries.config.guest.txt"
+    ALC_CHG=0
+    if [ -f "$STAGE/appsearch_payload.img" ] && ! grep -q 'libicing\.so' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        if grep -q '^jni com_android_appsearch ' "$STAGE/apex.libraries.config.guest.txt"; then
+            $BB sed -i '/^jni com_android_appsearch / s/$/:libicing.so/' "$STAGE/apex.libraries.config.guest.txt"
+        else
+            echo "jni com_android_appsearch libicing.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        fi
+        ALC_CHG=1
+    fi
+    if [ -f "$STAGE/nfcservices_payload.img" ] && ! grep -q 'libnfc_nci_jni\.so' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        echo "jni com_android_nfcservices libnfc_nci_jni.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        ALC_CHG=1
+    fi
+    if [ -f "$STAGE/extservices_payload.img" ] && ! grep -q '^jni com_android_extservices ' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        echo "jni com_android_extservices libtflite_support_classifiers_native.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        ALC_CHG=1
+    fi
+    if [ "$ALC_CHG" = 1 ]; then
+        chmod 644 "$STAGE/apex.libraries.config.guest.txt"
+        $BB chcon "$(ls -Z "$GALC" | $BB awk '{print $1}')" "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null || true
+        $BB mount --bind "$STAGE/apex.libraries.config.guest.txt" "$GALC" &&
+            echo "Guest apex.libraries.config.txt: added guest APEX JNI exports"
+    fi
+fi
 # When HIDL VaultKeeper (libvkmanager.so + vendor.samsung.hardware.security.vaultkeeper@2.0.so)
 # was supplied in /system/lib64, allow com_android_bt (isolated APEX linker namespace for
 # com.android.bluetooth) to resolve vaultkeeper@2.0.so and its HIDL deps from the default namespace.
@@ -11442,7 +11484,7 @@ fi
 # javalib/lib dirs stay, the boot class path references them. Each bind is made
 # private first: it is still a shared peer of the host's /apex mount here, and
 # a mount inside it would otherwise propagate into One UI's own APEX.
-for m in com.android.nfcservices com.android.bt; do
+for m in com.android.nfcservices com.android.bt com.android.btservices; do
     [ -f "$STAGE/${m#com.android.}_payload.img" ] && continue
     for d in "$ROOTFS/apex/$m" "$ROOTFS/apex/$m"@*; do
         [ -d "$d" ] || continue

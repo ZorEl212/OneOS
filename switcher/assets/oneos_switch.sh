@@ -1201,6 +1201,12 @@ fi
 # relabels the staged /data properly, but permissive is the safety net that
 # keeps the rest of the guest boot from tripping over labels we cannot predict.
 # return_to_oneui.sh restores enforcing.
+# Sync /sys/fs/selinux/status page (userspace libselinux in servicemanager/hwservicemanager)
+# if the kernel was put in permissive without updating the status mmap page.
+if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 0 ] &&
+   [ "$($BB od -An -tx4 -j8 -N4 /sys/fs/selinux/status 2>/dev/null | $BB tr -d ' \n')" = "00000001" ]; then
+    setenforce 1 2>/dev/null || true
+fi
 setenforce 0 2>/dev/null || true
 echo "preflight: logs and watches done $(date +%T)"
 echo "SELinux mode: $(getenforce 2>/dev/null || echo unknown)"
