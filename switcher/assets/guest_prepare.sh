@@ -11609,7 +11609,7 @@ done
 # google_apps/active): hide One UI's own GmsCore in the gmssystem APEX bind, so
 # the guest's package manager finds Play services once, where the image's
 # privapp-permissions-google-product.xml grants it. Private first, as above.
-if [ -f "$STAGE/google_apps/active" ] || { [ "$TAB_S9_FE_HOST" = 1 ] && [ "$GMS_WANT" != 1 ] && [ -f "$GUEST_PRODUCT/priv-app/GmsCore/GmsCore.apk" ]; }; then
+if [ -f "$STAGE/google_apps/active" ] || { [ "$GMS_WANT" != 1 ] && { [ -f "$GUEST_PRODUCT/priv-app/GmsCore/GmsCore.apk" ] || [ -f "$GUEST_PRODUCT/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk" ] || [ -f "$GUEST_PRODUCT/priv-app/PrebuiltGmsCoreVic/PrebuiltGmsCoreVic.apk" ]; }; }; then
     for d in "$ROOTFS/apex/com.google.android.gmssystem" "$ROOTFS/apex/com.google.android.gmssystem"@*; do
         [ -d "$d/priv-app" ] || continue
         $BB mount --make-private "$d" 2>/dev/null || { echo "!!! could not make $d private, leaving it alone"; continue; }
