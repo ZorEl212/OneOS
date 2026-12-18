@@ -288,7 +288,7 @@ while true; do
 done
 WDOG
     chmod 700 "$STAGE/oneos_wdog_feeder.sh"
-    nohup $BB sh "$STAGE/oneos_wdog_feeder.sh" </dev/null >/dev/null 2>&1 &
+    $BB nohup $BB sh "$STAGE/oneos_wdog_feeder.sh" </dev/null >/dev/null 2>&1 &
 fi
 
 echo "=== 2. $(date +%T) Creating Loop Device Nodes ==="
@@ -426,6 +426,15 @@ if ! mount | grep -q "$ROOTFS/sys "; then
     $BB mount --rbind /sys "$ROOTFS/sys"
     $BB mount --make-rslave "$ROOTFS/sys"
 fi
+if [ "$(sed -n 's/^ro.build.version.sdk=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)" -ge 37 ] 2>/dev/null; then
+    for _cgd in system apps; do
+        if [ ! -d "/sys/fs/cgroup/$_cgd" ]; then
+            mkdir -p "/sys/fs/cgroup/$_cgd" 2>/dev/null || true
+            chown 1000:1000 "/sys/fs/cgroup/$_cgd" 2>/dev/null || true
+            chmod 0775 "/sys/fs/cgroup/$_cgd" 2>/dev/null || true
+        fi
+    done
+fi
 
 if [ ! -e /dev/binderfs/binder ]; then
     mount -t binder binder /dev/binderfs 2>/dev/null || true
@@ -551,7 +560,7 @@ rm -f "$STAGE/a16_camera_on"
 # Android 17 modules for a One UI 8 phone (x9u-in-1105-a16: uprobestats_payload.img and the rest, the
 # connectivity library, One UI 8's camera codes). Other Android 17 images on Android 16 phones (OxygenOS 17 Pad
 # on the tablets) keep their own way, unchanged.
-if [ "$(getprop ro.build.version.sdk)" = 36 ] &&
+if { [ "$(getprop ro.build.version.sdk)" = 35 ] || [ "$(getprop ro.build.version.sdk)" = 36 ]; } &&
    { grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null || [ -f "$STAGE/uprobestats_payload.img" ]; } &&
    [ "$(sed -n 's/^ro.build.version.sdk=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)" = 37 ]; then
     A17_ON_A16=1
@@ -565,6 +574,7 @@ if [ "$(getprop ro.build.version.sdk)" = 36 ] &&
     # framework_patched_oneui85.jar (host_camera_oneui85.txt) on such a phone; without it the camera stays off.
     A16_OUI=$(getprop ro.build.version.oneui); case "$A16_OUI" in ''|*[!0-9]*) A16_OUI=0 ;; esac
     A16_JAR=framework_patched_oneui8.jar; A16_NAME="One UI 8"
+    [ "$A16_OUI" -lt 80000 ] && A16_JAR=framework_patched_oneui7.jar && A16_NAME="One UI 7"
     [ "$A16_OUI" -ge 80500 ] && A16_JAR=framework_patched_oneui85.jar && A16_NAME="One UI 8.5"
     if [ -f "$STAGE/$A16_JAR" ] && [ "${ONEOS_A16_CAMERA:-1}" = 1 ] &&
        awk -v j="$A16_JAR" '/^#/ { next } $2 == j { f = 1 } END { exit !f }' "$STAGE/guards.txt"; then
@@ -5906,6 +5916,14 @@ if [ -f "$STAGE/OneOSHidlBiometrics.apk" ] && [ ! -L "$STAGE/OneOSHidlBiometrics
         OEM_FILES="$OEM_FILES overlay/OneOSHidlBiometrics.apk" &&
         echo "Biometrics: HIDL fingerprint sensor declared for generic GSI (OneOSHidlBiometrics.apk)"
 fi
+rm -f "$STAGE/oem/overlay/OneOSApertureAux.apk"
+if [ -f "$STAGE/OneOSApertureAux.apk" ] && [ ! -L "$STAGE/OneOSApertureAux.apk" ]; then
+    mkdir -p "$STAGE/oem/overlay" &&
+        cp "$STAGE/OneOSApertureAux.apk" "$STAGE/oem/overlay/" &&
+        chmod 755 "$STAGE/oem" "$STAGE/oem/overlay" && chmod 644 "$STAGE/oem/overlay/OneOSApertureAux.apk" &&
+        OEM_FILES="$OEM_FILES overlay/OneOSApertureAux.apk" &&
+        echo "Camera: Aperture aux lens selector enabled (OneOSApertureAux.apk)"
+fi
 # PixelOS's screen corners at this phone's radius (0.5.36, switcher/overlays/pixel_corners): its
 # SystemUI's corner images are AOSP's 8 dp, so apps rounding to the display's radius (One UI's,
 # 118 px on the A36) left grey corners the panel did not hide (owner, A36: "that grey area is coming
@@ -6563,7 +6581,8 @@ fi
 # libsensorservice_patched.so (vivo OriginOS): One UI's light and hinge events as
 # scalars (make-overlays.sh; system_server aborted on the first one).
 for pair in $CAM_CL:libcamera_client.so ${CAM_CI:+$CAM_CI:libcameracompatbilityinfo.so} \
-            libsensorservice_patched.so:libsensorservice.so; do
+            libsensorservice_patched.so:libsensorservice.so \
+            libstagefright_patched.so:libstagefright.so; do
     # Experimental One UI 9.5 on One UI 8: these carry One UI 9.0's camera codes, never sent to One UI 8's cameraserver
     # while the camera is off. 0.5.42: with the camera on (A16_CAMERA, framework_patched_oneui8.jar) they are bound:
     # the native client's getCameraVendorTagDescriptor (11) and getCameraVendorTagCache (12) are One UI 8's numbers
@@ -11027,6 +11046,9 @@ for a in /apex/*; do
         *samsung*)
        [ "$GUEST_ONEUI" = 1 ] || continue
        ;;
+        com.android.btservices|com.android.btservices@*)
+       case "$APEX_MOUNTED" in *" com.android.bt "*) continue ;; esac
+       ;;
     esac
     case "$APEX_MOUNTED" in
         *" $base "*) continue ;;
@@ -11178,6 +11200,31 @@ if [ "$A17_ON_A16" = 1 ]; then
         echo "L4S map: an empty one (L4S off) pinned at $L4S for the session"
     else
         echo "!!! L4S map: could not pin $L4S; the guest's NetworkStatsService may die on 'Cannot open l4s_accecn_ map'"
+    fi
+fi
+# One UI 7 (SDK 35) hosting Android 17 (SDK 37): host tethering's BpfNetMaps.initBpfMaps
+# sees isAtLeast25Q2() == true under ro.build.version.sdk=37 and opens local_net_access_map
+# (LPM_TRIE, key=28, val=1) and local_net_blocked_uid_map (HASH, key=4, val=1), which One UI 7's
+# loader did not pin. Pin empty maps for the session and remove them in return_to_oneui.sh.
+rm -f "$STAGE/bpf_local_net.created"
+if [ "$A17_ON_A16" = 1 ] && [ -d /sys/fs/bpf/netd_shared ] && [ -x "$STAGE/oneos_bpf_ringbuf" ]; then
+    LNA=/sys/fs/bpf/netd_shared/map_netd_local_net_access_map
+    LNB=/sys/fs/bpf/netd_shared/map_netd_local_net_blocked_uid_map
+    if [ ! -e "$LNA" ]; then
+        if "$STAGE/oneos_bpf_ringbuf" lpm-create "$LNA" 28 1 1000 && [ -e "$LNA" ]; then
+            echo "$LNA" >> "$STAGE/bpf_local_net.created"
+            echo "LocalNet map: pinned empty LPM_TRIE at $LNA for the session"
+        else
+            echo "!!! LocalNet map: could not pin $LNA"
+        fi
+    fi
+    if [ ! -e "$LNB" ]; then
+        if "$STAGE/oneos_bpf_ringbuf" hash-create "$LNB" 4 1 1000 && [ -e "$LNB" ]; then
+            echo "$LNB" >> "$STAGE/bpf_local_net.created"
+            echo "LocalNet map: pinned empty HASH at $LNB for the session"
+        else
+            echo "!!! LocalNet map: could not pin $LNB"
+        fi
     fi
 fi
 # oneui8test13: Bluetooth stuck turning on (S22 Ultra test11 8ba80911: State BLE_TURNING_ON all session,
@@ -11430,6 +11477,18 @@ if [ -f "$GALC" ]; then
         echo "jni com_android_extservices libtflite_support_classifiers_native.so" >> "$STAGE/apex.libraries.config.guest.txt"
         ALC_CHG=1
     fi
+    if [ -f "$STAGE/bt_payload.img" ] && ! grep -q '^jni com_android_bt ' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        echo "jni com_android_bt libbluetooth_jni.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        ALC_CHG=1
+    fi
+    if [ -f "$STAGE/npumanager_payload.img" ] && ! grep -q '^jni com_android_npumanager ' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        echo "jni com_android_npumanager libnpumanager_service_jni.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        ALC_CHG=1
+    fi
+    if [ -f "$STAGE/uwb_payload.img" ] && ! grep -q '^jni com_android_uwb ' "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null; then
+        echo "jni com_android_uwb libuwb_uci_jni_rust.so" >> "$STAGE/apex.libraries.config.guest.txt"
+        ALC_CHG=1
+    fi
     if [ "$ALC_CHG" = 1 ]; then
         chmod 644 "$STAGE/apex.libraries.config.guest.txt"
         $BB chcon "$(ls -Z "$GALC" | $BB awk '{print $1}')" "$STAGE/apex.libraries.config.guest.txt" 2>/dev/null || true
@@ -11486,6 +11545,7 @@ fi
 # a mount inside it would otherwise propagate into One UI's own APEX.
 for m in com.android.nfcservices com.android.bt com.android.btservices; do
     [ -f "$STAGE/${m#com.android.}_payload.img" ] && continue
+    [ "$m" = com.android.btservices ] && [ -f "$STAGE/bt_payload.img" ] && continue
     for d in "$ROOTFS/apex/$m" "$ROOTFS/apex/$m"@*; do
         [ -d "$d" ] || continue
         $BB mount --make-private "$d" 2>/dev/null || { echo "!!! could not make $d private, leaving it alone"; continue; }
@@ -12930,7 +12990,8 @@ if [ "$A17_ON_A16" = 1 ] && [ "${ONEOS_GUEST_NFC_APP:-1}" = 1 ] && [ ! -e /apex/
         echo "!!! NFC: ${NSYS#$ROOTFS/}/priv-app/NfcNci exists or the system has no priv-app/etc/permissions; NFC stays off"
     else
         NAD="$STAGE/nfc_app/NfcNci"; nok=1
-        rm -rf "$STAGE/nfc_app" && mkdir -p "$NAD/lib/arm64" && cp "$NA" "$NAD/NfcNci.apk" || nok=0
+        NFC_SRC="$NA"; [ -f "$STAGE/NfcNci_platform.apk" ] && NFC_SRC="$STAGE/NfcNci_platform.apk"
+        rm -rf "$STAGE/nfc_app" && mkdir -p "$NAD/lib/arm64" && cp "$NFC_SRC" "$NAD/NfcNci.apk" || nok=0
         nl=""
         for l in "$NM"/lib64/*.so; do
             [ $nok = 1 ] && [ -f "$l" ] || continue
@@ -13062,6 +13123,55 @@ if [ "$A17_ON_A16" = 1 ] && [ "${ONEOS_GUEST_TELECOM_APPS:-1}" = 1 ] && [ ! -e /
             fi
         else
             echo "!!! Telecom apps: could not add them to ${TSYS#$ROOTFS/}; calls may stop the system"
+        fi
+    fi
+fi
+# Bluetooth on One UI 7 (SDK 35): Android 17 ships Bluetooth.apk inside com.android.bt,
+# while One UI 7's apexd only reports com.android.btservices, so PackageManager never
+# scans /apex/com.android.bt/app. Promote Bluetooth.apk + JNI libs + permissions into
+# /system/priv-app/Bluetooth via farm_dir (same pattern as NFC and Telecom above).
+if [ "$A17_ON_A16" = 1 ] && [ ! -e /apex/com.android.bt ] && [ -d "$ROOTFS/apex/com.android.bt/app" ]; then
+    BM="$ROOTFS/apex/com.android.bt"; BSYS="$ROOTFS/system"; BW="$STAGE/bt_app"
+    rm -rf "$BW" && mkdir -p "$BW/app/Bluetooth/lib/arm64" "$BW/perm" "$BW/sysconfig"
+    bapk=$(ls "$BM"/app/Bluetooth*/Bluetooth.apk "$BM"/app/Bluetooth/Bluetooth.apk 2>/dev/null | head -n 1)
+    bok=1
+    if [ -n "$bapk" ] && [ ! -e "$BSYS/priv-app/Bluetooth" ]; then
+        cp "$bapk" "$BW/app/Bluetooth/Bluetooth.apk" || bok=0
+        for blib in "$BM"/lib64/libbluetooth_jni.so "$BM"/lib64/libcrypto.so; do
+            [ -f "$blib" ] && { cp "$blib" "$BW/app/Bluetooth/lib/arm64/" || bok=0; }
+        done
+        bperm=""; bsys=""
+        for f in "$BM"/etc/permissions/*.xml; do
+            [ -f "$f" ] && [ ! -e "$BSYS/etc/permissions/${f##*/}" ] || continue
+            cp "$f" "$BW/perm/" && bperm="$bperm ${f##*/}" || bok=0
+        done
+        for f in "$BM"/etc/sysconfig/*.xml; do
+            [ -f "$f" ] && [ ! -e "$BSYS/etc/sysconfig/${f##*/}" ] || continue
+            cp "$f" "$BW/sysconfig/" && bsys="$bsys ${f##*/}" || bok=0
+        done
+        if [ $bok = 1 ] && [ -d "$BSYS/priv-app" ]; then
+            find "$BW" -type d -exec chmod 755 {} +; find "$BW" -type f -exec chmod 644 {} +
+            $BB chcon -R u:object_r:system_file:s0 "$BW" 2>/dev/null
+            if farm_dir "$BSYS/priv-app" "$STAGE/bt_privapp_farm" "Bluetooth/"; then
+                $BB mount --bind "$BW/app/Bluetooth" "$BSYS/priv-app/Bluetooth" || bok=0
+            else
+                bok=0
+            fi
+            if [ $bok = 1 ] && [ -n "$bperm" ] && [ -d "$BSYS/etc/permissions" ]; then
+                # shellcheck disable=SC2086
+                farm_dir "$BSYS/etc/permissions" "$STAGE/bt_perm_farm" $bperm || bok=0
+                for f in $bperm; do
+                    [ $bok = 1 ] && { $BB mount --bind "$BW/perm/$f" "$BSYS/etc/permissions/$f" || bok=0; }
+                done
+            fi
+            if [ $bok = 1 ] && [ -n "$bsys" ] && [ -d "$BSYS/etc/sysconfig" ]; then
+                # shellcheck disable=SC2086
+                if farm_dir "$BSYS/etc/sysconfig" "$STAGE/bt_sysconfig_farm" $bsys; then
+                    for f in $bsys; do $BB mount --bind "$BW/sysconfig/$f" "$BSYS/etc/sysconfig/$f" || echo "!!! Bluetooth app: $f not bound"; done
+                fi
+            fi
+            [ $bok = 1 ] && echo "Bluetooth app: promoted com.android.bt Bluetooth.apk to ${BSYS#$ROOTFS/}/priv-app/Bluetooth (One UI 7 has no com.android.bt apex); permissions:${bperm:- none}" \
+                || echo "!!! Bluetooth app: failed to bind Bluetooth into ${BSYS#$ROOTFS/}/priv-app"
         fi
     fi
 fi

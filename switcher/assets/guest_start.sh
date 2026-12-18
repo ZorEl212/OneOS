@@ -1501,8 +1501,14 @@ if [ -f /data/guest_media.flag ]; then
     MS=/system/bin/mediaserver64
     [ -x "$MS" ] || MS=/system/bin/mediaserverwrapper
     [ -x "$MS" ] || MS=/system/bin/mediaserver
-    $MS > /dev/null 2>&1 &
-    echo "[Pivoted Root] $(basename $MS) PID: $!"
+    (
+        while [ ! -f /data/oneos_rec_stop ] && [ ! -f /data/oneos_return_started ]; do
+            "$MS" > /dev/null 2>&1
+            [ -f /data/oneos_rec_stop ] || [ -f /data/oneos_return_started ] && break
+            sleep 1
+        done
+    ) &
+    echo "[Pivoted Root] $(basename $MS) supervisor PID: $!"
     /system/bin/mediaextractor > /dev/null 2>&1 &
     echo "[Pivoted Root] mediaextractor PID: $!"
     /system/bin/mediametrics > /dev/null 2>&1 &
@@ -2494,19 +2500,24 @@ echo "[Pivoted Root] App storage sweeper started..."
 # oneos_switch.sh's loop stops the host zygote again, and the stale
 # zygote sockets are removed just below, before the guest's launcher binds
 # its own. Wifi is already down while the guest boots.
-echo "[Pivoted Root] Restarting the host netd for a fresh DNS resolver..."
-setprop ctl.restart netd
-n=0
-while [ $n -lt 50 ]; do
-    case "$(getprop init.svc.zygote)" in running|restarting) setprop ctl.stop zygote 2>/dev/null || true ;; esac
-    [ "$(getprop init.svc.netd)" = running ] && service check dnsresolver 2>/dev/null | grep -q ": found" && break
-    n=$((n + 1)); sleep 0.2
-done
-echo "[Pivoted Root] netd: $(getprop init.svc.netd), dnsresolver: $(service check dnsresolver 2>/dev/null | cut -d: -f2) after $((n / 5))s"
-setprop ctl.stop zygote 2>/dev/null || true
-[ -n "$(getprop init.svc.zygote_secondary)" ] && setprop ctl.stop zygote_secondary 2>/dev/null || true
-setprop ctl.stop bootanim 2>/dev/null || true
-sleep 1
+if [ -f /data/netd_restarted ]; then
+    echo "[Pivoted Root] Host netd already freshly restarted before SDK override (skipping duplicate restart)"
+    rm -f /data/netd_restarted
+else
+    echo "[Pivoted Root] Restarting the host netd for a fresh DNS resolver..."
+    setprop ctl.restart netd
+    n=0
+    while [ $n -lt 50 ]; do
+        case "$(getprop init.svc.zygote)" in running|restarting) setprop ctl.stop zygote 2>/dev/null || true ;; esac
+        [ "$(getprop init.svc.netd)" = running ] && service check dnsresolver 2>/dev/null | grep -q ": found" && break
+        n=$((n + 1)); sleep 0.2
+    done
+    echo "[Pivoted Root] netd: $(getprop init.svc.netd), dnsresolver: $(service check dnsresolver 2>/dev/null | cut -d: -f2) after $((n / 5))s"
+    setprop ctl.stop zygote 2>/dev/null || true
+    [ -n "$(getprop init.svc.zygote_secondary)" ] && setprop ctl.stop zygote_secondary 2>/dev/null || true
+    setprop ctl.stop bootanim 2>/dev/null || true
+    sleep 1
+fi
 
 
 # Fresh GNSS HAL for the guest. The One UI app com.qualcomm.location holds the

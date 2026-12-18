@@ -2595,7 +2595,7 @@ ro.miui.backdrop_sampling_enabled=true"
     a17_guest=$(sed -n 's/^ro.build.version.sdk=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
     # 0.5.51: also another Android 17 image whose set brings its Android 17 modules for One UI 8 (ColorOS 17 on the
     # S22s: uprobestats_payload.img staged), as guest_prepare.sh's A17_ON_A16; OxygenOS 17 Pad on tablets unchanged.
-    if [ "$a17_host" = 36 ] && [ "$a17_guest" = 37 ] &&
+    if { [ "$a17_host" = 35 ] || [ "$a17_host" = 36 ]; } && [ "$a17_guest" = 37 ] &&
        { grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null || [ -f "$STAGE/uprobestats_payload.img" ]; }; then
         for key in ro.build.version.sdk ro.build.version.sdk_full ro.build.version.release \
                    ro.build.version.release_or_codename ro.build.version.release_or_preview_display ro.build.version.codename; do
@@ -2624,6 +2624,21 @@ ro.miui.backdrop_sampling_enabled=true"
           [ -f "$ROOTFS/system/system_ext/framework/nt-telephony-common.jar" ]; } && a17_nt=1
         if [ -f "$STAGE/a16_camera_on" ]; then
             echo "guest_props: experimental One UI 9.5 on One UI 8: camera on (the phone's own camera codes, guest_prepare.sh)"
+            key=vendor.camera.aux.packagelist
+            h=$(getprop "$key")
+            case ",$h," in
+                *,org.lineageos.aperture,*) ;;
+                *)
+                    g="${h:+$h,}org.lineageos.aperture"
+                    if [ -n "$h" ]; then
+                        grep -q "^$key=" "$OVR" 2>/dev/null || printf '%s=%s\n' "$key" "$h" >> "$OVR"
+                    else
+                        grep -qxF "$key" "$ADDED" 2>/dev/null || printf '%s\n' "$key" >> "$ADDED"
+                    fi
+                    "$RP" -n "$key" "$g" 2>/dev/null &&
+                        echo "guest_props: $key=$g for the session (aux cameras for Aperture; One UI: $h)"
+                    ;;
+            esac
         elif [ "$a17_nt" = 1 ] && [ "${ONEOS_NT_A17_CAMERA_OFF:-0}" != 1 ]; then
             echo "guest_props: Nothing OS 5 on One UI 8: camera service left as the set has it (ONEOS_NT_A17_CAMERA_OFF=1 turns it off)"
         elif [ "${ONEOS_A17_CAMERA_SERVICE:-0}" != 1 ]; then

@@ -1313,7 +1313,7 @@ ADBW
     if command -v setsid >/dev/null 2>&1; then
         setsid /system/bin/sh /data/local/tmp/adb_watchdog.sh </dev/null >/dev/null 2>&1 &
     else
-        nohup /system/bin/sh /data/local/tmp/adb_watchdog.sh </dev/null >/dev/null 2>&1 &
+        $BB nohup /system/bin/sh /data/local/tmp/adb_watchdog.sh </dev/null >/dev/null 2>&1 &
     fi
     echo "adbd watchdog started (log: /data/local/tmp/adb_watchdog.log)"
 fi
@@ -1339,7 +1339,7 @@ IMSW
     if command -v setsid >/dev/null 2>&1; then
         setsid /system/bin/sh /data/local/tmp/ims_watchdog.sh </dev/null >/dev/null 2>&1 &
     else
-        nohup /system/bin/sh /data/local/tmp/ims_watchdog.sh </dev/null >/dev/null 2>&1 &
+        $BB nohup /system/bin/sh /data/local/tmp/ims_watchdog.sh </dev/null >/dev/null 2>&1 &
     fi
     echo "imsd keepalive started (log: /data/local/tmp/ims_watchdog.log)"
 fi
@@ -1621,6 +1621,9 @@ if [ "${ONEOS_GAP_SPLASH:-1}" = 1 ]; then
     fi
 fi
 setprop ctl.stop zygote
+for _vd in $(pidof vectord lspd 2>/dev/null); do
+    kill -STOP "$_vd" 2>/dev/null && echo "Vector/LSPosed daemon $_vd paused for session (prevents ctl.restart zygote)"
+done
 # zygote64_32 phones (Galaxy S23): One UI's 32-bit zygote is a service of its
 # own, and stopping zygote leaves it running. The guest's system_server then
 # asked it to preload (SecondaryZygotePreload, as the phone lists 32-bit ABIs):
@@ -1730,7 +1733,7 @@ ZS2=0; [ -n "$(getprop init.svc.zygote_secondary)" ] && ZS2=1
 PSDK=0; [ "${ONEOS_GUEST_RESET_SAMSUNG_HYPER:-1}" = 1 ] && [ -n "$(getprop init.svc.perfsdkserver)" ] && PSDK=1
 # Adaptive throttle (0.5.61 + screen-off deep sleep reduction): every 0.2 s while booting and for 30 s after
 # guest_boot_done (or on any stopped hit), then 1 s screen-on / 3 s screen-off to avoid unnecessary getprop forks.
-nohup $BB sh -c "ticks=0; n=0; while true; do hit=0; case \"\$(getprop init.svc.zygote)\" in running|restarting) setprop ctl.stop zygote; hit=1 ;; esac; if [ $ZS2 = 1 ]; then case \"\$(getprop init.svc.zygote_secondary)\" in running|restarting) setprop ctl.stop zygote_secondary; hit=1 ;; esac; fi; [ ! -f $STAGE/data/oneos_host_sf_frozen ] && [ \"\$(getprop init.svc.surfaceflinger)\" = \"running\" ] && { setprop ctl.stop surfaceflinger; hit=1; }; [ \$hit = 1 ] && ticks=0; n=\$((n + 1)); if [ \$ticks -ge 150 ] || [ \$n -ge 5 ]; then n=0; [ \"\$(getprop init.svc.bootanim)\" = \"running\" ] && setprop ctl.stop bootanim; [ -f $STAGE/data/guest_audio.flag ] && [ \"\$(getprop init.svc.audioserver)\" = \"running\" ] && setprop ctl.stop audioserver; for s in dumpstate dumpstatez bugreport bugreportd; do [ \"\$(getprop init.svc.\$s)\" = \"running\" ] && setprop ctl.stop \$s; done; if [ $PSDK = 1 ]; then case \"\$(getprop init.svc.perfsdkserver)\" in running|restarting) setprop ctl.stop perfsdkserver; : > $STAGE/perfsdk_stopped ;; esac; fi; fi; if [ ! -f $STAGE/guest_boot_done ]; then ticks=0; sleep 0.2; elif [ \$ticks -lt 150 ]; then ticks=\$((ticks + 1)); sleep 0.2; else on=0; for b in /sys/class/backlight/*/brightness; do [ -r \"\$b\" ] || continue; bv=0; read -r bv < \"\$b\" 2>/dev/null; case \"\$bv\" in ''|0|*[!0-9]*) ;; *) on=1; break ;; esac; done; if [ \$on = 1 ]; then sleep 1; else sleep 3; fi; fi; done" </dev/null >/dev/null 2>&1 &
+$BB nohup $BB sh -c "ticks=0; n=0; while true; do hit=0; case \"\$(getprop init.svc.zygote)\" in running|restarting) setprop ctl.stop zygote; hit=1 ;; esac; if [ $ZS2 = 1 ]; then case \"\$(getprop init.svc.zygote_secondary)\" in running|restarting) setprop ctl.stop zygote_secondary; hit=1 ;; esac; fi; [ ! -f $STAGE/data/oneos_host_sf_frozen ] && [ \"\$(getprop init.svc.surfaceflinger)\" = \"running\" ] && { setprop ctl.stop surfaceflinger; hit=1; }; [ \$hit = 1 ] && ticks=0; n=\$((n + 1)); if [ \$ticks -ge 150 ] || [ \$n -ge 5 ]; then n=0; [ \"\$(getprop init.svc.bootanim)\" = \"running\" ] && setprop ctl.stop bootanim; [ -f $STAGE/data/guest_audio.flag ] && [ \"\$(getprop init.svc.audioserver)\" = \"running\" ] && setprop ctl.stop audioserver; for s in dumpstate dumpstatez bugreport bugreportd; do [ \"\$(getprop init.svc.\$s)\" = \"running\" ] && setprop ctl.stop \$s; done; if [ $PSDK = 1 ]; then case \"\$(getprop init.svc.perfsdkserver)\" in running|restarting) setprop ctl.stop perfsdkserver; : > $STAGE/perfsdk_stopped ;; esac; fi; fi; if [ ! -f $STAGE/guest_boot_done ]; then ticks=0; sleep 0.2; elif [ \$ticks -lt 150 ]; then ticks=\$((ticks + 1)); sleep 0.2; else on=0; for b in /sys/class/backlight/*/brightness; do [ -r \"\$b\" ] || continue; bv=0; read -r bv < \"\$b\" 2>/dev/null; case \"\$bv\" in ''|0|*[!0-9]*) ;; *) on=1; break ;; esac; done; if [ \$on = 1 ]; then sleep 1; else sleep 3; fi; fi; done" </dev/null >/dev/null 2>&1 &
 sleep 1
 if [ "${ONEOS_GUEST_RESET_SAMSUNG_HYPER:-1}" = 1 ]; then
     [ -w /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit ] && echo -1 > /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit 2>/dev/null || true
@@ -2111,6 +2114,32 @@ elif [ "$(cat "$STAGE/adaptive_panel" 2>/dev/null)" = 1 ] && [ "${ONEOS_GUEST_AD
             echo "Adaptive refresh: the panel switched by the guest's DisplayManager (its Screen refresh rate settings)"
         fi
     fi
+fi
+# On One UI 7 (host SDK 35) hosting Android 17 (SDK 37), host netd's libnetd_updatable.so
+# and host OneOSBootStatus (app_process) crash if started while ro.build.version.sdk=37.
+# Stop OneOSBootStatus and restart host netd now while host SDK is still 35, so guest_start.sh
+# gets a fresh IDnsResolver without triggering a netd/zygote crash-loop under SDK 37.
+rm -f "$STAGE/data/netd_restarted"
+_sw_hsdk=$(getprop ro.build.version.sdk)
+_sw_gsdk=$(sed -n 's/^ro.build.version.sdk=//p' "$STAGE/rootfs/system/build.prop" 2>/dev/null | tail -n 1)
+if [ "${_sw_hsdk:-0}" -le 35 ] 2>/dev/null && [ "${_sw_gsdk:-0}" -ge 37 ] 2>/dev/null; then
+    oneos_boot_stop 2>/dev/null || true
+    "$BB" pkill -9 -f 'OneOSBootStatus' 2>/dev/null || true
+    "$BB" pkill -9 -f 'boot_status.sh' 2>/dev/null || true
+    echo "Cross-SDK (host $_sw_hsdk -> guest $_sw_gsdk): restarting host netd while host SDK is still $_sw_hsdk..."
+    setprop ctl.restart netd
+    _nn=0
+    while [ $_nn -lt 50 ]; do
+        case "$(getprop init.svc.zygote)" in running|restarting) setprop ctl.stop zygote 2>/dev/null || true ;; esac
+        case "$(getprop init.svc.zygote_secondary)" in running|restarting) setprop ctl.stop zygote_secondary 2>/dev/null || true ;; esac
+        [ "$(getprop init.svc.netd)" = running ] && service check dnsresolver 2>/dev/null | grep -q ": found" && break
+        _nn=$((_nn + 1)); sleep 0.2
+    done
+    setprop ctl.stop zygote 2>/dev/null || true
+    [ -n "$(getprop init.svc.zygote_secondary)" ] && setprop ctl.stop zygote_secondary 2>/dev/null || true
+    setprop ctl.stop bootanim 2>/dev/null || true
+    echo "Cross-SDK host netd ready: $(getprop init.svc.netd), dnsresolver: $(service check dnsresolver 2>/dev/null | cut -d: -f2) after $((_nn / 5))s"
+    : > "$STAGE/data/netd_restarted"
 fi
 /system/bin/sh "$STAGE/guest_props.sh" add "$STAGE/rootfs"
 if [ -f "$STAGE/data/oneos_root/enabled" ]; then

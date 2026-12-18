@@ -932,6 +932,15 @@ if [ -f "$S/bpf_l4s.created" ]; then
     esac
     rm -f "$S/bpf_l4s.created"
 fi
+if [ -f "$S/bpf_local_net.created" ]; then
+    while IFS= read -r LN; do
+        case "$LN" in
+            /sys/fs/bpf/netd_shared/map_netd_local_net_access_map|/sys/fs/bpf/netd_shared/map_netd_local_net_blocked_uid_map)
+                "$S/oneos_bpf_ringbuf" remove "$LN" >>"$IPLOG" 2>&1 || rm -f "$LN" ;;
+        esac
+    done < "$S/bpf_local_net.created"
+    rm -f "$S/bpf_local_net.created"
+fi
 /system/bin/sh "$S/libsec-ril-patch.sh" restore >>"$IPLOG" 2>&1 || \
     say "!!! inbound SMS: the vendor RIL patch was not removed; see return_inplace.log"
 SENSORS_HAL_RESTORED=0
@@ -1594,5 +1603,8 @@ if [ -d "$LOGS" ] && [ ! -L "$LOGS" ]; then
 fi
 "$BB" rm -rf $NODES
 echo "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) $(date +%s)" > $S/return_inplace.done
+for _vd in $(pidof vectord lspd 2>/dev/null); do
+    kill -CONT "$_vd" 2>/dev/null && say "Vector/LSPosed daemon $_vd resumed"
+done
 echo oneos_return > /sys/power/wake_unlock 2>/dev/null
 say "One UI restored in place ($(getenforce))."
