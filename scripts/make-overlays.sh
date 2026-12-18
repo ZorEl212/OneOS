@@ -337,6 +337,21 @@ BUILDS = [
         "service.incremental.so": "1339d102b7b94e15c0b0c55b2da5cdafc9535bffada6f6add31ff292c54bae9a",
         "crashrecovery-google.capex": "3e1b708504c3e9ab5e4716ea9467f04938ce34162c3e985d3caa488d7e8343c6",
     }, [("vold", 0xe15d, NAME), ("vold", 0x6a054, TRY_START), ("service.incremental.so", 0x9b0a, NAME)]),
+    # LineageOS 22.2 (Android 15 BP1A.250505.005, gsi_arm64_vN): no VendorVoldNativeService in A15;
+    # VoldNativeService::start() takes "\0vold\0" at 0xd3c9 (adrp+add at 0x5d73c); service.incremental.so
+    # takes "\0vold\0" at 0x4e4b8 (adrp+add at 0x964e8). RescueParty lives in services.jar and is guarded
+    # by guest_storage_guards.py.
+    ("LineageOS 22.2 BP1A.250505.005 (gsi_arm64_vN)", {
+        "vold": "732adbc8db4ed9ddb0cc1a4b9cfa4387b42811e4c6fa7d65b3358570bcf012a7",
+        "service.incremental.so": "b7dd603c77358142f40f034a2ad2c1ce7c2abaa187a9fabfd0478dfc7f9b95cf",
+    }, [("vold", 0xd3c9, NAME), ("service.incremental.so", 0x4e4b8, NAME)]),
+    # AOSP 15 QPR0 (AP3A.241105.008, treble_arm64_bvN): no VendorVoldNativeService;
+    # single "\0vold\0" at 0xccfd in vold and 0x4de61 in service.incremental.so.
+    # RescueParty lives in services.jar and is guarded by guest_storage_guards.py.
+    ("AOSP 15 QPR0 AP3A.241105.008 (treble_arm64_bvN)", {
+        "vold": "719510a69fc95ca8e942a8b4d920210220f7a6e83cfc8dab2eb5090c7cd623c3",
+        "service.incremental.so": "f685dd87a27078b3c4e6a6e6e96e274fa77647697ae880ad38dbc7cd80958fee",
+    }, [("vold", 0xccfd, NAME), ("service.incremental.so", 0x4de61, NAME)]),
 ]
 def read(name):
     p = os.path.join(work, name)
@@ -406,6 +421,7 @@ IMAGE_SDK=$("$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | sed -n '
 case "$IMAGE_SDK" in
     37) HOST_INSTALLD="$ROOT/switcher/patches/host_installd.txt" ;;
     36) HOST_INSTALLD="$ROOT/switcher/patches/host_installd_a16.txt" ;;
+    35) HOST_INSTALLD="$ROOT/switcher/patches/host_installd_a15.txt" ;;
     *) echo "image SDK ${IMAGE_SDK:-unknown}: no host installd table for it" >&2; exit 1 ;;
 esac
 echo "installd: the image is SDK $IMAGE_SDK, host table $(basename "$HOST_INSTALLD")"
@@ -466,7 +482,7 @@ fi
 KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/guest_fp_own.py" "$WORK/services")"
 if [ "${ONEOS_GUEST_FP_CHAIN:-0}" = 1 ]; then
     # (guest_seh_touch_refresh not: guest_seh_touch already brings its helper.)
-    for g in guest_face_own guest_fp_own_cleanup guest_prox_hover; do
+    for g in guest_fp_own_hidl guest_face_own guest_fp_own_cleanup guest_prox_hover; do
         NEW=$(python3 -I "$ROOT/switcher/patches/$g.py" "$WORK/services")
         KEY_DIRS="$KEY_DIRS $NEW"
     done
@@ -2140,7 +2156,7 @@ if ! in_image /system/framework/framework-telecom.jar; then
 fi
 for name in art i18n runtime sdkext nfcservices tethering crashrecovery cellbroadcast \
             extservices permission wifi appsearch mediaprovider adservices rkpd \
-            healthfitness ondevicepersonalization configinfrastructure bt $EXTRA; do
+            healthfitness ondevicepersonalization configinfrastructure bt btservices $EXTRA; do
     rm -f "$WORK/m.apex" "$WORK/m.capex"
     # com.google.android.<name>.capex: Google's own GSI (the Android 18 preview).
     for f in com.android.$name.apex com.android.$name.capex com.google.android.$name.apex com.google.android.$name.capex \

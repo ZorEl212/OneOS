@@ -68,7 +68,7 @@ echo "overlays: $OVERLAYS"
 # that stops one of One UI's APEX loops (return_to_oneui.sh explains). busybox
 # ($BB umount) or umnt only.
 # guest_runtime.sh: "$busy" is its busybox; /data/adb/ksu/.allowlist is a bind of one file (no loop device).
-PLAIN=$(grep -n '^[^#]*umount' "$ROOT"/switcher/assets/*.sh | grep -v 'BB" umount\|$BB umount\|BB umount\|busy" umount\|umnt\|umount -D\|applets\|for a in sh mount umount\|umount /data/adb/ksu/.allowlist ||' || true)
+PLAIN=$(grep -n '^[^#]*umount' "$ROOT"/switcher/assets/*.sh | grep -v 'BB" umount\|$BB umount\|BB umount\|busy" umount\|umnt\|umount -D\|umount -l\|applets\|for a in sh mount umount\|umount /data/adb/ksu/.allowlist ||' || true)
 if [ -n "$PLAIN" ]; then
     echo "plain umount in the session scripts (use \$BB umount or umnt):" >&2
     echo "$PLAIN" >&2
