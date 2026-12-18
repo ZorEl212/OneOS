@@ -158,6 +158,11 @@ BUILDS = [
         "service.incremental.so": "308015cd20592c7bce245a816fb13e045336ef659c326b3107a3bc86c40328ff",
         "crashrecovery-aosp.capex": "cc082be9ba96bcf361c11f7e6d6f23cf2e2abff7f118c855c0f0590e6fdee6b6",
     }, [("vold", 0xdf7b, NAME), ("vold", 0x64aa4, TRY_START), ("service.incremental.so", 0x64480, NAME)]),
+    ("LineageOS 24.0 CP2A.260605.016 (generic_arm64 AP3A-compat)", {
+        "vold": "b538316525dad98c44b372c478b4255c4a958d73faed1e5778fe274c7fc88d21",
+        "service.incremental.so": "03fdc0558874b1396558aa2a424d322895837bb8458b469d44a6a77c5d8b4df7",
+        "crashrecovery-aosp.capex": "5a1c7f13a5b5ea4dd0d0c971deabdb156590e1195a9637200ea7975d63f49ab5",
+    }, [("vold", 0xe001, NAME), ("vold", 0x64be8, TRY_START), ("service.incremental.so", 0x64500, NAME)]),
     # HyperOS OS4.0 (Xiaomi lhasa, 2026-10): start() takes "vold" at 0xf3fd
     # (adrp 0xf000 + add 0x3fd at 0x6e8f4, the binary's only "\0vold\0"),
     # try_start's tbz w19, #0, +0xd4 is at 0x6e2d4, and service.incremental.so
@@ -1411,7 +1416,7 @@ if [ "${ONEOS_GUEST_FP_CHAIN:-0}" = 1 ]; then
     # guest_prepare.sh carries the biometrics (the in-display sensor place OneOSUdfps reads, One UI's enrolment files)
     # only when this line is there, as in the Pixel-family sets annotated by hand.
     echo "# biometric-remove guard: services_patched.jar never removes One UI's fingerprint or face templates (patches/guest_no_biometric_remove.py)"
-    echo "# ONEOS_GUEST_FP_CHAIN: services_patched.jar + patches/guest_no_biometric_remove.py, patches/guest_udfps_location.py, patches/guest_seh_touch.py, patches/guest_seh_arm.py, patches/guest_fp_own.py (helper OneOSGuestFp), patches/guest_face_own.py, patches/guest_fp_own_cleanup.py, patches/guest_prox_hover.py" 
+    echo "# ONEOS_GUEST_FP_CHAIN: services_patched.jar + patches/guest_no_biometric_remove.py, patches/guest_udfps_location.py, patches/guest_udfps_hidl_location.py, patches/guest_seh_touch.py, patches/guest_seh_arm.py, patches/guest_fp_own.py (helper OneOSGuestFp), patches/guest_fp_own_hidl.py, patches/guest_face_own.py, patches/guest_fp_own_cleanup.py, patches/guest_prox_hover.py"
 fi
     echo "# installd and IOemNetd codes read on the phone at runtime (OneOSInstalldCodes, OneOSOemNetdCodes): One UI 9.0 and 9.5 phones"
     echo "# charger power from Samsung's charging_type in BatteryService (OneOSChargePower)"

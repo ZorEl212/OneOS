@@ -33,17 +33,16 @@ METHOD = re.compile(r"^\.method private getHidlFingerprintSensorProps\(II\)Landr
                     r"FingerprintSensorPropertiesInternal;\n.*?^\.end method\n", re.S | re.M)
 READ = re.compile(r"(    invoke-virtual \{(v\d+), v\d+\}, Landroid/content/res/Resources;->getIntArray\(I\)\[I\n\n"
                   r"    move-result-object (v\d+)\n)")
-A15_ANCHOR = (
-    "    new-instance v0, Ljava/util/ArrayList;\n\n"
-    "    invoke-direct {v0}, Ljava/util/ArrayList;-><init>()V\n\n"
-    "    move-object v1, p4\n\n"
-    "    move v2, p7\n\n"
-    "    invoke-static {p4, v0, p7}, "
-    "Lcom/android/server/biometrics/sensors/fingerprint/aidl/Sensor;->getFingerprintSensorPropertiesInternal("
-    "Landroid/hardware/biometrics/fingerprint/SensorProps;Ljava/util/List;Z)"
-    "Landroid/hardware/fingerprint/FingerprintSensorPropertiesInternal;\n"
+HIDL_ADAPTER_RE = re.compile(
+    r"    new-instance v0, Ljava/util/ArrayList;\n\n"
+    r"    invoke-direct \{v0\}, Ljava/util/ArrayList;-><init>\(\)V\n\n"
+    r"(?:    move-object v1, p4\n\n    move v2, p7\n\n)?"
+    r"    invoke-static \{p4, v0, p7\}, "
+    r"Lcom/android/server/biometrics/sensors/fingerprint/aidl/Sensor;->getFingerprintSensorPropertiesInternal\("
+    r"Landroid/hardware/biometrics/fingerprint/SensorProps;Ljava/util/List;Z\)"
+    r"Landroid/hardware/fingerprint/FingerprintSensorPropertiesInternal;\n"
 )
-A15_PATCH = (
+HIDL_ADAPTER_PATCH = (
     f"    invoke-static {{}}, {HELPER}->props()Ljava/util/List;\n\n"
     "    move-result-object v0\n\n"
     "    if-eqz v0, :oneos_hidl_no_udfps\n\n"
@@ -56,8 +55,6 @@ A15_PATCH = (
     "    new-instance v0, Ljava/util/ArrayList;\n\n"
     "    invoke-direct {v0}, Ljava/util/ArrayList;-><init>()V\n\n"
     "    :oneos_hidl_have_udfps\n"
-    "    move-object v1, p4\n\n"
-    "    move v2, p7\n\n"
     "    invoke-static {p4, v0, p7}, "
     "Lcom/android/server/biometrics/sensors/fingerprint/aidl/Sensor;->getFingerprintSensorPropertiesInternal("
     "Landroid/hardware/biometrics/fingerprint/SensorProps;Ljava/util/List;Z)"
@@ -98,9 +95,10 @@ def main(root):
             sys.exit("guest_udfps_hidl_location: no AuthService.getHidlFingerprintSensorProps(II) or HidlToAidlSensorAdapter: not patched")
         ad = open(adapters[0], encoding="utf-8").read()
         if HELPER + "->props()" not in ad:
-            if ad.count(A15_ANCHOR) != 1:
+            matches = list(HIDL_ADAPTER_RE.finditer(ad))
+            if len(matches) != 1:
                 sys.exit("guest_udfps_hidl_location: unexpected HidlToAidlSensorAdapter constructor shape: not patched")
-            open(adapters[0], "w", encoding="utf-8").write(ad.replace(A15_ANCHOR, A15_PATCH, 1))
+            open(adapters[0], "w", encoding="utf-8").write(HIDL_ADAPTER_RE.sub(lambda _: HIDL_ADAPTER_PATCH, ad, count=1))
             changed.append(top(root, adapters[0]))
     src = os.path.join(HERE, "OneOSUdfps.smali")
     helpers = find(root, os.path.join(PKG, "OneOSUdfps.smali"))
