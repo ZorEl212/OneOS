@@ -2585,8 +2585,10 @@ else
     # panel at all, sent -1.0 from the slider and sat at 5 of 12750 (cfa53628).
     DDC_PORTS="147 148"
     DDC_PROX=1
-    if [ "${ONEOS_GUEST_FORM:-fold}" != fold ] || [ "${ONEOS_PROFILE:-f8u}" != f8u ]; then
-        DDC_PORTS=$(sed -n 's/^Display [0-9]* (HWC display [0-9]*): port=\([0-9]*\) .*/\1/p' "$STAGE/display_modes_host.log" 2>/dev/null | sort -u | tr '\n' ' ')
+    _HOST_PORTS=$(sed -n 's/^Display [0-9]* (HWC display [0-9]*): port=\([0-9]*\) .*/\1/p' "$STAGE/display_modes_host.log" 2>/dev/null | sort -u | tr '\n' ' ')
+    if [ "${ONEOS_GUEST_FORM:-fold}" != fold ] || [ "${ONEOS_PROFILE:-f8u}" != f8u ] ||
+       { [ -n "$_HOST_PORTS" ] && ! echo " $_HOST_PORTS " | grep -q ' 147 '; }; then
+        DDC_PORTS="$_HOST_PORTS"
         DDC_PROX=0
     fi
     [ -n "$DDC_PORTS" ] || echo "Display config: no panel ports from One UI's SurfaceFlinger (display_modes_host.log), none written"
@@ -5916,14 +5918,16 @@ if [ -f "$STAGE/OneOSHidlBiometrics.apk" ] && [ ! -L "$STAGE/OneOSHidlBiometrics
         OEM_FILES="$OEM_FILES overlay/OneOSHidlBiometrics.apk" &&
         echo "Biometrics: HIDL fingerprint sensor declared for generic GSI (OneOSHidlBiometrics.apk)"
 fi
-rm -f "$STAGE/oem/overlay/OneOSApertureAux.apk"
-if [ -f "$STAGE/OneOSApertureAux.apk" ] && [ ! -L "$STAGE/OneOSApertureAux.apk" ]; then
-    mkdir -p "$STAGE/oem/overlay" &&
-        cp "$STAGE/OneOSApertureAux.apk" "$STAGE/oem/overlay/" &&
-        chmod 755 "$STAGE/oem" "$STAGE/oem/overlay" && chmod 644 "$STAGE/oem/overlay/OneOSApertureAux.apk" &&
-        OEM_FILES="$OEM_FILES overlay/OneOSApertureAux.apk" &&
-        echo "Camera: Aperture aux lens selector enabled (OneOSApertureAux.apk)"
-fi
+for _ov in OneOSApertureAux.apk OneOSS21Framework.apk OneOSS21SystemUI.apk; do
+    rm -f "$STAGE/oem/overlay/$_ov"
+    if [ -f "$STAGE/$_ov" ] && [ ! -L "$STAGE/$_ov" ]; then
+        mkdir -p "$STAGE/oem/overlay" &&
+            cp "$STAGE/$_ov" "$STAGE/oem/overlay/" &&
+            chmod 755 "$STAGE/oem" "$STAGE/oem/overlay" && chmod 644 "$STAGE/oem/overlay/$_ov" &&
+            OEM_FILES="$OEM_FILES overlay/$_ov" &&
+            echo "Overlay: staged $_ov under /oem/overlay"
+    fi
+done
 # PixelOS's screen corners at this phone's radius (0.5.36, switcher/overlays/pixel_corners): its
 # SystemUI's corner images are AOSP's 8 dp, so apps rounding to the display's radius (One UI's,
 # 118 px on the A36) left grey corners the panel did not hide (owner, A36: "that grey area is coming

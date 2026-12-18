@@ -851,6 +851,10 @@ case "$BL2MAX" in ''|*[!0-9]*) BL2MAX=$BLMAX ;; esac
 BLCOVER=""
 [ "${ONEOS_PROFILE:-}" = f4 ] && [ "${ONEOS_GUEST_FORM:-fold}" = fold ] && [ $LEDBL = 0 ] && [ -w "$BL2/brightness" ] && BLCOVER=$BL2
 echo "[Pivoted Root] Backlight: inner=$(cat $BL/brightness 2>/dev/null) cover=$(cat $BL2/brightness 2>/dev/null)$([ $LEDBL = 1 ] && echo " (LED $BL, max ${BLMAX:-?})")"
+if [ $LEDBL = 0 ] && [ -w "$BL/brightness" ]; then
+    chown 1000:1000 "$BL/brightness" 2>/dev/null || true
+    chmod 664 "$BL/brightness" 2>/dev/null || true
+fi
 # A Fold switched while folded has the inner panel at 0 and the cover lit:
 # the cover is the one kept lit then (guest_props.sh puts the boot animation
 # there too), not the inner panel nobody can see.
@@ -3646,6 +3650,10 @@ if [ "$DT2W" = 1 ] && command -v getevent >/dev/null 2>&1 && { [ -w /sys/class/s
                     : > /data/oneos_himax_aot.$t
                     log "$t: Himax TDDI (himax_tp): aot_enable,0 for the session (LPM holds lcd_rst high across panel_reset_lp11); keeper still runs 1,0/2,1 for zero-flash FW reload on wake"
                 fi
+            fi
+            if [ "$(readlink -f $I/device/driver 2>/dev/null)" != /sys/bus/spi/drivers/himax_tp ] && [ -w $T/cmd ] &&
+               grep -qx 'aot_enable' $T/cmd_list 2>/dev/null; then
+                echo aot_enable,1 > $T/cmd 2>/dev/null && log "$t: armed aot_enable,1 for double tap to wake"
             fi
             # KEY_WAKEUP (143) among its keys: bit 15 of the third word from the end.
             set -- $(cat $I/capabilities/key 2>/dev/null)
