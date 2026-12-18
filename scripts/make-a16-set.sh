@@ -48,6 +48,9 @@ P="$ROOT/switcher/patches"
 SERVICES_CHAIN="$P/a16_connectivity_compat.py $P/a16_call_listener_stub.py $P/a16_bootphase_connectivity.py $P/guest_prox_hover.py $P/guest_seh_touch_refresh.py $P/guest_face_own.py $P/coloros_sc_brightness_auto.py $P/guest_udfps_hidl_location.py"
 TELEPHONY_CHAIN="$P/a16_connectivity_compat.py $P/guest_signal_gate.py"
 FRAMEWORK_CHAIN="$P/a16_connectivity_compat.py"
+if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
+    FRAMEWORK_CHAIN="$FRAMEWORK_CHAIN $P/a15_servicemanager.py"
+fi
 # PackageSets.A16_EXTRA_PAYLOADS.
 EXTRA_PAYLOADS="conscrypt profiling os.statsd media media.swcodec resolv ipsec uwb devicelock scheduling neuralnetworks tzdata uprobestats"
 for j in services_patched.jar framework_patched.jar telephony-common_patched.jar guards.txt; do
@@ -161,6 +164,12 @@ for host in oneui8 oneui85; do
         sh "$ROOT/scripts/patch-built-jar.sh" "$OUT/framework_patched.jar" "$ROOT/scripts/a16-patch-chain.py" "$WORK/framework_patched_$host.jar"
     put "framework_patched_$host.jar" "$WORK/framework_patched_$host.jar"
 done
+if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
+    echo "== framework_patched_oneui7.jar: a15_camera.py (One UI 7 AP3A camera bridge) on the new framework_patched.jar"
+    A16_CHAIN="$P/a15_camera.py" \
+        sh "$ROOT/scripts/patch-built-jar.sh" "$OUT/framework_patched.jar" "$ROOT/scripts/a16-patch-chain.py" "$WORK/framework_patched_oneui7.jar"
+    put "framework_patched_oneui7.jar" "$WORK/framework_patched_oneui7.jar"
+fi
 
 # <name> <out file>: the image's com.android.<name> payload (make-overlays.sh's layouts); 1 when the image has none.
 apex_payload() {
@@ -271,6 +280,9 @@ fi
 
 # guards.txt.
 NEW_GUARDS="services_patched.jar framework_patched.jar telephony-common_patched.jar framework_patched_oneui8.jar framework_patched_oneui85.jar"
+if [ "${ONEOS_HOST_ONEUI7:-0}" = 1 ]; then
+    NEW_GUARDS="$NEW_GUARDS framework_patched_oneui7.jar"
+fi
 {
     awk -v drop=" $NEW_GUARDS framework_patched_oneui95.jar libcamera_client_patched_oneui95.so " \
         '/^#/ || NF < 2 || index(drop, " " $2 " ") == 0' "$SRC/guards.txt"
