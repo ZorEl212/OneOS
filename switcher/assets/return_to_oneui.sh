@@ -674,6 +674,11 @@ for t in tsp tsp1 tsp2; do
         echo "Touchscreen $t: restored Himax TDDI aot_enable,1 for One UI"
     rm -f "$f"
 done
+if [ -f "$S/data/oneos_dt2w_legacy_armed" ] || [ "$(cat /sys/class/sec/tsp/input/enabled 2>/dev/null)" = 0 ]; then
+    [ -w /sys/class/sec/tsp/input/enabled ] && echo 1 > /sys/class/sec/tsp/input/enabled 2>/dev/null &&
+        echo "Touchscreen tsp: restored legacy input/enabled=1 for One UI"
+    rm -f "$S/data/oneos_dt2w_legacy_armed"
+fi
 rm -f /dev/oneos_dt2w_event* 2>/dev/null
 
 # One UI's protected state against the record the switch made (see

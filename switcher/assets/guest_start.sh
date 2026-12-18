@@ -4067,6 +4067,87 @@ if [ "$DT2W" = 1 ] && command -v getevent >/dev/null 2>&1 && { [ -w /sys/class/s
         done
     ' </dev/null >> /data/dt2w.log 2>&1 &
     echo "[Pivoted Root] Double tap to wake: kept from the end of the boot animation (/data/dt2w.log)"
+elif [ "$DT2W" = 1 ] && command -v getevent >/dev/null 2>&1 &&
+     [ -w /sys/class/sec/tsp/input/enabled ] && [ -w /sys/class/sec/tsp/cmd ] &&
+     grep -qx 'aot_enable' /sys/class/sec/tsp/cmd_list 2>/dev/null; then
+    rm -f /data/oneos_dt2w_legacy_armed /data/oneos_dt2w_aod
+    ONEOS_BB="$BB" $BB sh -c '
+        BB=$ONEOS_BB
+        log() { echo "$(date +%T) $*"; }
+        i=0
+        while [ "$(getprop service.bootanim.exit)" != 1 ] && [ $i -lt 600 ]; do sleep 1; i=$((i + 1)); done
+        T=/sys/class/sec/tsp; EN=$T/input/enabled; CMD=$T/cmd
+        EV=""
+        for e in $T/input/event*; do [ -e "$e" ] && EV=${e##*/}; done
+        if [ -z "$EV" ]; then
+            for e in /sys/class/input/event*; do
+                [ "$(cat $e/device/name 2>/dev/null)" = sec_touchscreen ] && { EV=${e##*/}; break; }
+            done
+        fi
+        [ -n "$EV" ] && [ -c /dev/input/$EV ] || { log "legacy tsp: no event node"; exit 0; }
+        B=/sys/class/backlight/panel0-backlight/brightness
+        [ -r "$B" ] || B=/sys/class/backlight/panel/brightness
+        [ -r "$B" ] || { log "legacy tsp: no backlight node"; exit 0; }
+        AF=/data/oneos_dt2w_aod
+        echo 0 > $AF
+        ( n=0
+          while [ $n -lt 20 ]; do
+              logcat -b events -v raw -s power_screen_state boot_progress_system_run -T "$(date +%s).000" 2>/dev/null |
+                  while read -r l; do
+                      case "$l" in
+                          "[0,"*) [ "$(timeout 3 settings get secure doze_always_on 2>/dev/null)" = 1 ] && echo 1 > $AF ;;
+                          "[1,"*|[0-9]*) echo 0 > $AF ;;
+                      esac
+                  done
+              echo 0 > $AF; n=$((n + 1)); sleep 5
+          done ) &
+        log "legacy tsp: keeping $EV ($EN, $B)"
+        armed=0; gp=""
+        arm_tsp() {
+            dtw=$(timeout 3 settings get secure double_tap_to_wake 2>/dev/null | tr -d "\r")
+            case "$dtw" in 0) echo aot_enable,0 > $CMD 2>/dev/null ;; *) echo aot_enable,1 > $CMD 2>/dev/null ;; esac
+            : > /data/oneos_dt2w_legacy_armed
+            echo 0 > $EN 2>/dev/null
+            armed=1
+            log "legacy tsp: armed LPM (aot=$([ "$dtw" = 0 ] && echo 0 || echo 1), enabled=$(cat $EN 2>/dev/null))"
+            if [ "$dtw" != 0 ]; then
+                ( getevent -l /dev/input/$EV 2>/dev/null | while read -r a k v; do
+                      [ "$k" = KEY_WAKEUP ] && [ "$v" = DOWN ] || continue
+                      echo 0 > $AF
+                      echo 1 > $EN 2>/dev/null
+                      rm -f /data/oneos_dt2w_legacy_armed
+                      input keyevent 224 >/dev/null 2>&1
+                      log "legacy tsp: KEY_WAKEUP -> woke screen"
+                      break
+                  done ) &
+                gp=$!
+            fi
+        }
+        disarm_tsp() {
+            [ -n "$gp" ] && { kill $gp 2>/dev/null; wait $gp 2>/dev/null; gp=""; }
+            echo 1 > $EN 2>/dev/null
+            rm -f /data/oneos_dt2w_legacy_armed
+            armed=0
+            log "legacy tsp: disarmed (enabled=$(cat $EN 2>/dev/null))"
+        }
+        while :; do
+            bl=1; read -r bl < "$B" 2>/dev/null
+            aod=0; read -r aod < "$AF" 2>/dev/null
+            asleep=0
+            if [ "${bl:-0}" = 0 ] || [ "$aod" = 1 ]; then asleep=1; fi
+            if [ $asleep = 1 ] && [ $armed = 0 ]; then
+                # Brief grace so power-key/screen-off settles before closing input.
+                sleep 0.5
+                bl=1; read -r bl < "$B" 2>/dev/null
+                aod=0; read -r aod < "$AF" 2>/dev/null
+                if [ "${bl:-0}" = 0 ] || [ "$aod" = 1 ]; then arm_tsp; fi
+            elif [ $asleep = 0 ]; then
+                if [ $armed = 1 ] || [ "$(cat $EN 2>/dev/null)" = 0 ]; then disarm_tsp; fi
+            fi
+            sleep 0.4
+        done
+    ' </dev/null >> /data/dt2w.log 2>&1 &
+    echo "[Pivoted Root] Double tap to wake: legacy sec_tsp/input/enabled keeper started (/data/dt2w.log)"
 else
     echo "[Pivoted Root] Double tap to wake: left to the guest (ONEOS_GUEST_DT2W=$DT2W, getevent $(command -v getevent >/dev/null 2>&1 && echo yes || echo no))"
 fi
