@@ -15,6 +15,10 @@ APP="${ONEOS_APP:-0}"
 # 0, the persist snapshot, the watchdogs, disable_rescue and the BPF update,
 # and that exit undid none of them.
 refuse() {
+    if [ -f "$STAGE/tmp/guest_runtime_baseline/allowlist.protected" ] ||
+       [ -f "$STAGE/tmp/guest_runtime_baseline/host-frameworks" ]; then
+        STAGE="$STAGE" /system/bin/sh "$STAGE/guest_runtime.sh" resume-host 2>/dev/null || true
+    fi
     echo "PREFLIGHT REFUSED: $*"
     echo "Nothing on the phone was changed; One UI keeps running."
     exit 2
@@ -976,7 +980,7 @@ setprop oneos.ksu.mgr_pkg "" 2>/dev/null
 setprop oneos.ksu.mgr_appid "" 2>/dev/null
 KSU_DIR="$STAGE/data/oneos_ksu"
 rm -f "$KSU_DIR/manager" "$KSU_DIR/manager.apk" 2>/dev/null
-if [ -x /data/adb/ksud ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then
+if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ -x /data/adb/ksud ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then
     KSU_PKG="" KSU_ID=""
     for p in me.weishu.kernelsu com.rifsxd.ksunext com.sukisu.ultra app.kitsusu.manager; do
         u=$(awk -v p="$p" '$1 == p { print $2 }' /data/system/packages.list 2>/dev/null)

@@ -136,14 +136,34 @@ baseline)
     B=$S/tmp/guest_runtime_baseline
     mkdir -p "$B"
     rm -f "$B/ready"
+    busy=''
+    for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
+    rollback_baseline() {
+        if [ -f "$B/host-frameworks" ]; then
+            while read -r pid start; do
+                [ -r "/proc/$pid/stat" ] || continue
+                [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" = "$start" ] || continue
+                kill -CONT "$pid" 2>/dev/null || true
+            done < "$B/host-frameworks"
+            rm -f "$B/host-frameworks"
+        fi
+        if [ -n "$busy" ] && [ -f "$B/allowlist.protected" ]; then
+            while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+                "$busy" umount /data/adb/ksu/.allowlist 2>/dev/null || break
+            done
+            rm -f "$B/allowlist.protected"
+        fi
+    }
     # Keep the host's persisted list intact even if an older kernel prunes its
     # live table after seeing a guest package event. Keep this read-only bind
-    # until reboot on an audit failure; remove it only after a matching audit.
+    # until reboot on an audit failure; remove it only after One UI returns cleanly.
     if [ -f /data/adb/ksu/.allowlist ] && [ ! -L /data/adb/ksu/.allowlist ]; then
-        cp /data/adb/ksu/.allowlist "$B/allowlist.saved"
-        busy=''
-        for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
         [ -n "$busy" ] || exit 1
+        # Unwind any stale read-only bind left by an interrupted switch so binds never stack.
+        while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+            "$busy" umount /data/adb/ksu/.allowlist || exit 1
+        done
+        cp /data/adb/ksu/.allowlist "$B/allowlist.saved.tmp" && mv -f "$B/allowlist.saved.tmp" "$B/allowlist.saved"
         "$busy" mount --bind "$B/allowlist.saved" /data/adb/ksu/.allowlist
         # BusyBox requires both operands for a file bind remount; the host
         # namespace's /proc/mounts need not list the bind we just created.
@@ -158,8 +178,12 @@ baseline)
         name=$({ tr '\000' ' ' < "$proc/cmdline"; } 2>/dev/null || true)
         case "$name" in vectord|vectord' '*|lspd|lspd' '*|org.lsposed.lspd|org.lsposed.lspd' '*|org.matrix.vector.daemon|org.matrix.vector.daemon' '*)
             pid=${proc##*/}
-            start=$(awk '{print $22}' "$proc/stat")
-            kill -STOP "$pid" || exit 1
+            start=$(awk '{print $22}' "$proc/stat" 2>/dev/null || true)
+            [ -n "$start" ] || continue
+            if ! kill -STOP "$pid"; then
+                rollback_baseline
+                exit 1
+            fi
             echo "$pid $start" >> "$B/host-frameworks"
             ;;
         esac
@@ -191,18 +215,37 @@ verify-return)
     [ ! -f "$B/allowlist" ] || sha256sum -c "$B/allowlist" || exit 1
     awk '{print $1, $2, $6}' /proc/modules | sort > "$B/return.kernel-modules"
     cmp -s "$B/kernel-modules" "$B/return.kernel-modules" || { echo 'Guest runtime: loaded kernel modules changed'; exit 1; }
+    # Verify paused host framework PIDs are unchanged without resuming them yet:
+    # waking host vectord/lspd before One UI's zygote and system_server recover
+    # lets them trigger `ctl.restart zygote` mid-return. resume-host runs last.
     if [ -f "$B/host-frameworks" ]; then
         while read -r pid start; do
             [ -r "/proc/$pid/stat" ] || continue
             [ "$(awk '{print $22}' "/proc/$pid/stat")" = "$start" ] || { echo 'Host framework process identity changed'; exit 1; }
-            kill -CONT "$pid" || exit 1
         done < "$B/host-frameworks"
     fi
+    echo 'Guest runtime: live host grants, manager, SELinux policy and kernel modules match baseline'
+    ;;
+resume-host)
+    B=$S/tmp/guest_runtime_baseline
     if [ -f "$B/allowlist.protected" ]; then
-        umount /data/adb/ksu/.allowlist || exit 1
+        busy=''
+        for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
+        if [ -n "$busy" ]; then
+            while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+                "$busy" umount /data/adb/ksu/.allowlist || exit 1
+            done
+        fi
         rm -f "$B/allowlist.protected"
     fi
-    echo 'Guest runtime: live host grants, manager, SELinux policy and kernel modules match baseline'
+    if [ -f "$B/host-frameworks" ]; then
+        while read -r pid start; do
+            [ -r "/proc/$pid/stat" ] || continue
+            [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" = "$start" ] || continue
+            kill -CONT "$pid" 2>/dev/null || true
+        done < "$B/host-frameworks"
+        rm -f "$B/host-frameworks"
+    fi
     ;;
 prepare)
     [ -f "$STATE/enabled" ] || exit 0
@@ -253,7 +296,8 @@ prepare)
     "$B" mount --make-rprivate "$R/data/adb"
     "$B" mount --bind "$A/oneos/framework-state/$selected/lspd" "$R/data/adb/lspd"
     "$B" mount --make-private "$R/data/adb/lspd"
-    # /system/xbin/su is the copied passthrough binary; replace only the guest target.
+    # /system/xbin/su is the copied passthrough binary (guest_prepare.sh supplies
+    # /system/xbin via guest_root_ov on user builds too); replace only the guest target.
     [ -f "$R/system/xbin/su" ] || { echo 'Guest runtime: guest su target missing'; exit 1; }
     "$B" mount --bind "$S/guest_root" "$R/system/xbin/su"
     "$B" mount --make-private "$R/system/xbin/su"
@@ -400,7 +444,11 @@ pre)
     [ -f "$framework/.oneos-framework" ] || { echo 'Guest runtime: selected framework is missing'; exit 1; }
     if [ ! -f "$framework/disable" ]; then
         [ -f "$framework/zygisk/arm64-v8a.so" ] || { echo 'Guest runtime: selected framework layout is not supported'; exit 1; }
-        ( cd "$framework"; exec "$A/oneos/bin/su" --guard-exec /system/bin/sh "$framework/daemon" ) >> "$A/oneos/run/session.log" 2>&1 &
+        fargs=''
+        if [ "$(cat "$framework/.oneos-framework" 2>/dev/null || true)" = vector ]; then
+            fargs='--system-server-max-retry=3'
+        fi
+        ( cd "$framework"; exec "$A/oneos/bin/su" --guard-exec /system/bin/sh "$framework/daemon" $fargs ) >> "$A/oneos/run/session.log" 2>&1 &
     fi
     "$A/oneos/bin/zygiskd" --workdir "$A/oneos/run/zygisk" >> "$A/oneos/run/session.log" 2>&1 &
     n=0
@@ -452,13 +500,17 @@ late)
     # guest_start.sh clears the shared boot flag before launching zygote;
     # only the new framework's completed boot releases this gate. Also require
     # this guest's integrated manager to have been discovered by package scan.
-    n=0
-    until pm path com.fahadali.oneos.guest 2>/dev/null | grep '^package:'; do
-        n=$((n+1)); [ "$n" -lt 300 ] || {
-            echo 'Guest runtime: Guest root manager was not discovered by the guest package manager'; exit 1;
-        }
-        sleep 1
-    done
+    if [ -f /oem/app/OneOSGuest/OneOSGuest.apk ] || [ -f /system_ext/app/OneOSGuest/OneOSGuest.apk ]; then
+        n=0
+        until pm path com.fahadali.oneos.guest 2>/dev/null | grep '^package:'; do
+            n=$((n+1)); [ "$n" -lt 300 ] || {
+                echo 'Guest runtime: Guest root manager was not discovered by the guest package manager'; exit 1;
+            }
+            sleep 1
+        done
+    else
+        echo 'Guest runtime: OneOSGuest.apk not staged; skipping manager wait before late module hooks'
+    fi
     # Each script's start in the shared log as well (session.log stays in the guest's /data and is
     # not in a report): S24 FE 0.4.73 b94e54fe, Pixel, after a module install and a soft reboot,
     # SystemUI got signal 15 2 s after boot_completed (boot.log 17:50:24.829), a display transition
@@ -480,5 +532,5 @@ late)
         [ ! -f "$script" ] || { started "service.d/${script##*/}"; /data/oneos_bin/busybox sh "$script" >> "$A/oneos/run/session.log" 2>&1 & }
     done
     ;;
-*) echo 'guest_runtime.sh: prepare | pre | customize | late' >&2; exit 2 ;;
+*) echo 'guest_runtime.sh: baseline | verify-return | resume-host | prepare | pre | customize | late' >&2; exit 2 ;;
 esac

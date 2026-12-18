@@ -3,6 +3,8 @@
  * This is a session runtime, not a security boundary against hostile root code.
  */
 #define _GNU_SOURCE
+#include <sched.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
@@ -204,7 +206,8 @@ static int unpack(const char *dest) {
         if(!fgets(header,sizeof(header),stdin)||!strchr(header,'\n')||sscanf(header,"%u %llu %o %c",&len,&size,&mode,&extra)!=3)break;
         if(!len){int extra=fgetc(stdin);close(root);return size==0&&mode==0&&extra==EOF?0:1;}
         if(len>=sizeof(path)||++count>50000||size>536870912ULL||(total+=size)>1073741824ULL)break;
-        if(fread(path,1,len,stdin)!=len)break;path[len]=0;
+        if(fread(path,1,len,stdin)!=len)break;
+        path[len]=0;
         if(path[0]=='/'||memchr(path,0,len)||path[len-1]=='/')break;
         int dir=dup(root),bad=0;char *part=path,*next;
         while((next=strchr(part,'/'))){*next=0;
@@ -234,9 +237,12 @@ static int client(int op,const char *arg) {
     if(sendmsg(c,&msg,MSG_NOSIGNAL)<0){perror("sendmsg");close(c);return 1;}
     int status=1;if(recv(c,&status,sizeof(status),MSG_WAITALL)!=(ssize_t)sizeof(status))status=1;close(c);return status;
 }
-/* Prevent Vector's dex2oat helper from entering host init's mount namespace.
- * This filter is inherited across fork/exec; failure is fatal. */
+/* Isolate framework daemon (e.g. Vector's `mount tmpfs /data/resource-cache`)
+ * in a private rslave mount namespace, then prevent its dex2oat helper from
+ * entering host init's mount namespace via setns. Inherited across fork/exec;
+ * failure is fatal. */
 static int guard_exec(char **argv) {
+    if(unshare(CLONE_NEWNS)||mount(NULL,"/",NULL,MS_REC|MS_SLAVE,NULL)){perror("guest namespace isolate");return 1;}
     struct sock_filter code[]={
         BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,arch)),
         BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AUDIT_ARCH_AARCH64,1,0),

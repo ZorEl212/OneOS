@@ -9902,7 +9902,7 @@ fi
 # Every mount here is under the guest's private tree and made private itself;
 # init's mount table is checked afterwards, and all of it undone if anything
 # reached One UI's /data/adb.
-if [ -f /data/adb/ksud ] && [ "${ONEOS_GUEST_KSUD_WRAP:-1}" = 1 ]; then
+if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ -f /data/adb/ksud ] && [ "${ONEOS_GUEST_KSUD_WRAP:-1}" = 1 ]; then
     KW="$STAGE/data/oneos_ksu"
     GA="$ROOTFS/data/adb"
     mkdir -p "$KW/modules" "$KW/modules_update" && chmod 755 "$KW" && chmod 755 "$KW/modules" "$KW/modules_update"
@@ -13631,8 +13631,7 @@ rm -f "$STAGE/tmp/softreboot.gen" "$STAGE/tmp/module_mounts"
 if [ -f "$STAGE/data/oneos_root/enabled" ]; then
     STAGE="$STAGE" /system/bin/sh "$STAGE/guest_runtime.sh" prepare || exit 3
     BB=$BB /system/bin/sh "$STAGE/tmp/guest_modules.sh" || exit 3
-fi
-if [ -d "$STAGE/data/oneos_ksu/modules" ]; then
+elif [ -d "$STAGE/data/oneos_ksu/modules" ]; then
     BB=$BB /system/bin/sh "$STAGE/tmp/guest_modules.sh" || echo "Modules: not applied (see above)"
 fi
 

@@ -766,7 +766,7 @@ if [ "$MODE" = inplace ]; then
     fi
 fi
 
-if [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
+if [ "$MODE" = inplace ] && [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
     if ! STAGE=/data/local/tmp/oneos /system/bin/sh /data/local/tmp/oneos/guest_runtime.sh verify-return; then
         echo "Guest full-stack runtime: return audit failed; reboot fallback"
         MODE=reboot
@@ -1608,6 +1608,10 @@ if [ -d "$LOGS" ] && [ ! -L "$LOGS" ]; then
 fi
 "$BB" rm -rf $NODES
 echo "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) $(date +%s)" > $S/return_inplace.done
+if [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
+    STAGE=/data/local/tmp/oneos /system/bin/sh /data/local/tmp/oneos/guest_runtime.sh resume-host ||
+        say "!!! Guest runtime: resume-host failed (allowlist/host frameworks)"
+fi
 for _vd in $(pidof vectord lspd 2>/dev/null); do
     kill -CONT "$_vd" 2>/dev/null && say "Vector/LSPosed daemon $_vd resumed"
 done
