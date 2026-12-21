@@ -6294,6 +6294,30 @@
           "tested": true
         }
       ]
+    },
+    {
+      "id": "o1q",
+      "label": "Galaxy S21 (Snapdragon)",
+      "model": "SM-G991",
+      "codename": "o1q",
+      "chip": "SM8350",
+      "form": "bar",
+      "enabled": true,
+      "disabledReason": null,
+      "systems": [
+        {
+          "image": "lineage24-o1q",
+          "label": "LineageOS 24 GMS, Galaxy S21 build",
+          "set": "lineage-o1q-a15",
+          "tested": true
+        },
+        {
+          "image": "axion29-o1q",
+          "label": "AxionOS 2.9 Pico GMS, Galaxy S21 build",
+          "set": "axion-o1q-a15",
+          "tested": false
+        }
+      ]
     }
   ]
 }

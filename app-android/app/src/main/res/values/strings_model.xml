@@ -16,6 +16,8 @@
     <string name="image_desc_oxygenos17_opd2514">OnePlus\'s Android 17 tablet system, for Galaxy Tabs on One UI 9. Testing. With Google apps.</string>
     <string name="image_desc_originos7_pd2609ma">vivo\'s Android 17 system, for the S23 to S26 series and the Z Fold7 and Fold8 phones. Experimental. With Google apps.</string>
     <string name="image_desc_lineage24_infiniti">LineageOS 24 (Android 17) from the OnePlus 15. Experimental. Google apps come from One UI.</string>
+    <string name="image_desc_lineage24_o1q">LineageOS 24 (Android 17) built for Galaxy S21 with native MindTheGapps and S21 display/camera/biometrics overlays.</string>
+    <string name="image_desc_axion29_o1q">AxionOS 2.9 (Android 16 QPR2) built for Galaxy S21 with Pico GMS, release-key signing, and S21 display/camera/biometrics overlays.</string>
     <string name="image_desc_oneui95_s948b">Samsung\'s One UI 9.5 (Android 17) from the Galaxy S26 Ultra, for phones on One UI 9. With Google apps.</string>
     <string name="image_desc_pixelos17_onyx">PixelOS (Android 17): the Pixel experience with Google\'s apps, built for the Galaxy A series\' CPUs.</string>
     <string name="image_desc_evox17_garnet">Evolution X (Android 17): Pixel style with deep customization, built for the Galaxy A series\' CPUs.</string>

@@ -1,0 +1,16 @@
+# framework overlays built by scripts/make-overlays.sh with the storage, installd, power, sysrq, weaver, biometric, gatekeeper, pdb, apexd, appid15000, nousers, nativeservices, wipesecrets and ksuappid guards, and the secims carve-out (com.sec.imsservice kept in android.uid.system from /system_ext/priv-app/OneOSSecIms only)
+# biometric-remove guard: services_patched.jar never removes One UI's fingerprint or face templates (patches/guest_no_biometric_remove.py)
+# ONEOS_GUEST_FP_CHAIN: services_patched.jar + patches/guest_no_biometric_remove.py, patches/guest_udfps_location.py, patches/guest_udfps_hidl_location.py, patches/guest_seh_touch.py, patches/guest_seh_arm.py, patches/guest_fp_own.py (helper OneOSGuestFp), patches/guest_fp_own_hidl.py, patches/guest_face_own.py, patches/guest_fp_own_cleanup.py, patches/guest_prox_hover.py
+# installd and IOemNetd codes read on the phone at runtime (OneOSInstalldCodes, OneOSOemNetdCodes): One UI 9.0 and 9.5 phones
+# charger power from Samsung's charging_type in BatteryService (OneOSChargePower)
+# audio threads: SchedulingPolicyService grants real-time priority to the guest audioserver (root) too (patches/guest_sched_policy_root.py)
+# guest vold name: gvld (vold_patched, service.incremental_patched.so and services_patched.jar)
+# framework_patched.jar: the image's framework.jar with One UI's camera transaction codes (patches/pixel_camera_abi.py)
+# telephony-common_patched.jar: the SMS service centre as an international number (patches/guest_smsc_international.py); SEND_SMS error 66 (sent, no result payload) counted as sent (patches/guest_sms_invalid_response.py)
+# LineageOS 24.0 CP2A.260605.016 generic_arm64 AP3A-compat on S21 One UI 7 (SDK 35)
+590c67c9890acfb084c326eba9c8fa0749e4eac610560c16e52a30d3c928a61b  vold_patched
+890fa2d5f4717aed6a625e487ff12da9349ac6f85e86f017a38fada402ebf692  service.incremental_patched.so
+5c8b9869f4da618054066e5bb0eda7bbb62e89a68134e6462efe4f5b40b01898  services_patched.jar
+8eecfb411ff14ba5095a264957a8ed719d5c5e9fb37b77fa10f43b338fcfe0ee  framework_patched.jar
+7971c0288bc5d0d09982ac8f45c088acfb0931917d99b346889b804869a85d74  framework_patched_oneui7.jar
+4f2e16546862a95378bec0f8f0dd397df1c43fcf94bdc6f178c0ae1b1addb74c  telephony-common_patched.jar

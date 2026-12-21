@@ -159,6 +159,7 @@ object Profiles {
     const val ID_A55 = "a55"
     const val ID_A37 = "a37"
     const val ID_S25_FE = "s25-fe"
+    const val ID_O1Q = "o1q"
     const val ID_S_8450 = "s-8450"
     const val ID_S_PLUS_8450 = "s-plus-8450"
     const val ID_M55S = "m55s"
@@ -1340,6 +1341,20 @@ object Profiles {
      * with no SVE or SME, KernelSU): the [S_ULTRA_8450]'s chip, vendor and One UI, so its choice, OxygenOS
      * 16 only, untested. The Exynos S22 (SM-S901B, r0s, s5e9925) is [S_9925].
      */
+    /** Galaxy S21 (Snapdragon 888, SM-G991U/U1/W/0, o1q, SM8350, One UI 7 / Android 15, kernel 5.4). */
+    val O1Q = PhoneProfile(
+        id = ID_O1Q,
+        label = "Galaxy S21 (Snapdragon)",
+        modelPrefix = "SM-G991",
+        codename = "o1q",
+        socModel = "SM8350",
+        form = FormFactor.BAR,
+        choices = listOf(
+            ImageChoice(Images.ID_LINEAGE_O1Q, PackageSets.ID_LINEAGE_O1Q_A15, tested = true),
+            ImageChoice(Images.ID_AXION_O1Q, PackageSets.ID_AXION_O1Q_A15, tested = false),
+        ),
+    )
+
     val S_8450 = withPixelOs(S_ULTRA_8450.copy(id = ID_S_8450, label = "Galaxy S22 (Snapdragon)", modelPrefix = "SM-S901", codename = "r0q"))
 
     /** Galaxy S22+ with Snapdragon (0.5.42): findings of 2026-11-20 (SM-S906E, g0q, SM8450, One UI 8.0); the S22's systems. */
@@ -1630,6 +1645,7 @@ object Profiles {
         S26_FE, S_PLUS_8450, TAB_S9, GTA9, GTA9_WIFI, GTA11_WIFI, TAB_S10_FE, TAB_S10_FE_WIFI, TAB_S10_FE_PLUS_WIFI, TAB_S12_ULTRA, TAB_S9_FE_PLUS, TAB_S9_FE, TAB_S9_FE_5G, TAB_S9_ULTRA, TAB_S11, TAB_S11_ULTRA, TAB_S11_ULTRA_5G, TAB_S10_LITE, TAB_S10_LITE_5G,
         S_8750_JP, S_8450_JP, S_8450_DCM, S_ULTRA_8450_DCM,
         S_8550_DCM,
+        O1Q,
     )
 
     /**
@@ -1646,6 +1662,7 @@ object Profiles {
             !p.enabled -> p
             // A One UI 9 phone (SDK 37 and up) keeps the plain One UI 9.5 set ([Experimental.hostSdk]).
             hostSdk != 0 && hostSdk != Experimental.A16_HOST_SDK -> p
+            p.id == ID_O1Q -> p
             p.choices.all { it.imageId == Images.ID_OXYGEN17_PAD } -> p
             p.choices.any { it.imageId == Images.ID_ONEUI95 && it.packageSetId == PackageSets.ID_ONEUI95 } -> p.copy(choices = p.choices.map {
                 if (it.imageId == Images.ID_ONEUI95 && it.packageSetId == PackageSets.ID_ONEUI95) it.copy(packageSetId = PackageSets.ID_ONEUI95_A16) else it
@@ -1839,6 +1856,7 @@ object Profiles {
 
     /** One UI versions whose installd tables the app carries for Android 16 systems (One UI 8.0 and 8.5, [InstalldExpected.accepted]). */
     val ONE_UI_SEEN_A16: Set<Int> = setOf(80000, 80500)
+    val ONE_UI_SEEN_A15: Set<Int> = setOf(70000)
 
     fun byId(id: String, profiles: List<PhoneProfile> = BUILT_IN): PhoneProfile? = profiles.firstOrNull { it.id == id }
 

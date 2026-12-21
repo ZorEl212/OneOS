@@ -393,6 +393,7 @@ class ProfilesTest {
                 Profiles.S_8450_JP, Profiles.S_8450_DCM, Profiles.S_ULTRA_8450_DCM,
                 // 0.5.77: the docomo Galaxy S23 (SC-51D).
                 Profiles.S_8550_DCM,
+                Profiles.O1Q,
             ),
             Profiles.BUILT_IN,
         )
@@ -873,7 +874,7 @@ class ProfilesTest {
             val expected = ImageChoice(Images.ID_ONEUI95, if (p.id == Profiles.ID_FOLD8 || p.id == Profiles.ID_F8U) PackageSets.ID_ONEUI95_F8 else PackageSets.ID_ONEUI95, tested = false)
             // 0.5.41: a Galaxy Tab has only its tablet system (owner: "Hide all other Heros").
             // Pull request #371: except the Tab S9 FE, which also takes One UI 9.5 (owner, 2026-11-25).
-            val onOneUi9 = true && p.images().any { it.sdk == 37 && it.id != Images.ID_ONEUI95 }
+            val onOneUi9 = p.id != Profiles.ID_O1Q && p.images().any { it.sdk == 37 && it.id != Images.ID_ONEUI95 }
             if (onOneUi9) {
                 assertEquals(p.id, expected, p.choices.last().copy(tested = false))
                 assertEquals(p.id, expected, p.choice(Images.ID_ONEUI95)!!.copy(tested = false))

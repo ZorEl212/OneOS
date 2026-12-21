@@ -643,6 +643,22 @@ Downloads: each system's own link below (the SourceForge mirror, resumable); all
   - Galaxy S22 Ultra (docomo) (SC-52C, SM8450), not tested yet
   - Galaxy S23 (docomo) (SC-51D, SM8550), not tested yet
 
+## LineageOS 24 GMS, Galaxy S21 build
+
+- File: `los24_gms_user_system.raw.gz` (1.53 GB)
+- SHA-256: `e25b7b2f580898a27eb956e3cf6a8fbb9c21f5a8e429d21b1e337f4d232d6943`
+- Download: https://sourceforge.net/projects/oneos-mirror/files/images/los24_gms_user_system.raw.gz/download
+- Phones:
+  - Galaxy S21 (Snapdragon) (SM-G991, SM8350)
+
+## AxionOS 2.9 Pico GMS, Galaxy S21 build
+
+- File: `axion29_pico_user_system.raw.gz` (1.79 GB)
+- SHA-256: `323ccc4a65875417db0b1c1959d31a9e9f9abfb2898c522b0f905059e2b562b4`
+- Download: https://sourceforge.net/projects/oneos-mirror/files/images/axion29_pico_user_system.raw.gz/download
+- Phones:
+  - Galaxy S21 (Snapdragon) (SM-G991, SM8350), not tested yet
+
 ## One UI 9.5, Galaxy S26 Ultra build
 
 - File: `OneOS_OneUI9.5b3_S26Ultra.img.gz` (7.92 GB)

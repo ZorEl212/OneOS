@@ -406,7 +406,7 @@ data class StageStatus(
                 // 0.5.56: Evolution X's data has LineageOS's packages too; as root's data_family, the Pixel family (A36 test).
                 // Read as LineageOS, an update that did not finish (Wi-Fi lost) could never be kept again (owner, A36).
                 guestLines.any { it == "packages $EVOX_WORD" } -> GuestData.PIXEL
-                guestLines.any { it == "packages $PIXELOS_WORD" } -> GuestData.PIXELOS
+                guestLines.any { it == "packages $PIXELOS_WORD" || it == "packages $AXION_WORD" } -> GuestData.PIXELOS
                 guestLines.any { it == "packages $INFINITYX_WORD" } -> GuestData.INFINITYX
                 guestLines.any { it == "packages $OXYGENOS_WORD" } -> GuestData.OXYGENOS
                 guestLines.any { it == "packages $ORIGINOS_WORD" } -> GuestData.ORIGINOS
@@ -464,6 +464,9 @@ data class StageStatus(
 
         /** PixelOS's updater (its system_ext/priv-app/Updater). */
         const val PIXELOS_WORD = "net.pixelos.ota"
+
+        /** AxionOS's parts package (keeps Android 16 AxionOS data separate from Android 17 LineageOS data). */
+        const val AXION_WORD = "com.android.axion.axionparts"
 
         /** Infinity-X's updater (its system_ext/priv-app/Updater). */
         const val INFINITYX_WORD = "com.infinity.updater"

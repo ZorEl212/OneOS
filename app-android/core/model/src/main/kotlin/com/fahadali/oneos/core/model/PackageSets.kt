@@ -190,6 +190,8 @@ object PackageSets {
     const val ID_EVOX_A16 = "evox-a16"
     const val ID_PIXEL18_A16 = "pixel18-a16"
     const val ID_LINEAGE_A16 = "lineage-a16"
+    const val ID_LINEAGE_O1Q_A15 = "lineage-o1q-a15"
+    const val ID_AXION_O1Q_A15 = "axion-o1q-a15"
     const val ID_PIXELOS_A16 = "pixelos-a16"
     const val ID_INFINITYX_A16 = "infinityx-a16"
 
@@ -1366,7 +1368,78 @@ object PackageSets {
         approxBytes = 1_074_155_006L,
     )
 
-    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, ONEUI95, ONEUI95_F8, ONEUI95_A16, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16)
+    /** LineageOS 24.0 GMS (o1q-oneos) overlay set for Galaxy S21 on One UI 7 (SDK 35). */
+    val LINEAGE_O1Q_A15 = PackageSet(
+        id = ID_LINEAGE_O1Q_A15,
+        imageId = Images.ID_LINEAGE_O1Q,
+        sourceDir = "out/overlays_lineage_o1q_a15",
+        files = listOf(
+            PackageFile("services_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("framework_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("framework_patched_oneui7.jar", FileRole.GUARD_JAR),
+            PackageFile("telephony-common_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("vold_patched", FileRole.GUARD_EXECUTABLE),
+            PackageFile("service.incremental_patched.so", FileRole.GUARD_LIBRARY),
+            PackageFile("guards.txt", FileRole.GUARDS),
+            PackageFile("oneos-telephony.jar", FileRole.INJECTION_JAR),
+            PackageFile("oneos-telephony.sha256", FileRole.INJECTION_SHA256),
+            PackageFile("OneOSPhoneInjection.apk", FileRole.RRO),
+            PackageFile(GUEST_APP, FileRole.GUEST_APP),
+            PackageFile("OneOSPixelStatusBar.apk", FileRole.RRO),
+            PackageFile("OneOSFoldCutout.apk", FileRole.RRO),
+            PackageFile("OneOSTabletQs.apk", FileRole.RRO),
+            PackageFile("NfcNci_platform.apk", FileRole.GUEST_FIX),
+            PackageFile("libbootanimation_preapex_patched.so", FileRole.GUEST_FIX),
+            PackageFile("oneos-apex-requires.txt", FileRole.GUEST_FIX),
+            PackageFile(A17_CONNECTIVITY_NATIVE, FileRole.GUEST_FIX),
+            PackageFile("service-telecom_patched.jar", FileRole.GUEST_FIX),
+            PackageFile("service-telecom_patched.jar.src_sha256", FileRole.GUEST_FIX),
+        ) + (COMMON_PAYLOADS + listOf(
+            "bt", "conscrypt", "devicelock", "ipsec", "media", "media.swcodec",
+            "neuralnetworks", "nfcservices", "npumanager", "os.statsd", "profiling",
+            "resolv", "scheduling", "telephonycore", "tzdata", "uprobestats", "uwb", "webapp",
+        )).distinct().map { PackageFile("${it}_payload.img", FileRole.APEX_PAYLOAD) },
+        omitted = listOf(TETHERING, CELLBROADCAST),
+        approxBytes = 566_735_414L,
+        hasReturnApp = true,
+    )
+
+    /** AxionOS 2.9 Pico GMS (o1q-oneos, SDK 36) overlay set for Galaxy S21 on One UI 7 (SDK 35). */
+    val AXION_O1Q_A15 = PackageSet(
+        id = ID_AXION_O1Q_A15,
+        imageId = Images.ID_AXION_O1Q,
+        sourceDir = "out/overlays_axion29_o1q_a15",
+        files = listOf(
+            PackageFile("services_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("framework_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("framework_patched_oneui7.jar", FileRole.GUARD_JAR),
+            PackageFile("telephony-common_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("vold_patched", FileRole.GUARD_EXECUTABLE),
+            PackageFile("service.incremental_patched.so", FileRole.GUARD_LIBRARY),
+            PackageFile("libbinder64_ap3a.so", FileRole.GUARD_LIBRARY),
+            PackageFile("libbinder32_ap3a.so", FileRole.GUARD_LIBRARY),
+            PackageFile("guards.txt", FileRole.GUARDS),
+            PackageFile("oneos-telephony.jar", FileRole.INJECTION_JAR),
+            PackageFile("oneos-telephony.sha256", FileRole.INJECTION_SHA256),
+            PackageFile("OneOSPhoneInjection.apk", FileRole.RRO),
+            PackageFile(GUEST_APP, FileRole.GUEST_APP),
+            PackageFile("OneOSPixelStatusBar.apk", FileRole.RRO),
+            PackageFile("OneOSFoldCutout.apk", FileRole.RRO),
+            PackageFile("OneOSTabletQs.apk", FileRole.RRO),
+            PackageFile("NfcNci_platform.apk", FileRole.GUEST_FIX),
+            PackageFile("libbootanimation_patched.so", FileRole.GUEST_FIX),
+            PackageFile("oneos-apex-requires.txt", FileRole.GUEST_FIX),
+        ) + (COMMON_PAYLOADS + listOf(
+            "bt", "conscrypt", "devicelock", "ipsec", "media", "media.swcodec",
+            "neuralnetworks", "nfcservices", "os.statsd", "profiling",
+            "resolv", "scheduling", "telephonycore", "tzdata", "uprobestats", "uwb",
+        )).distinct().map { PackageFile("${it}_payload.img", FileRole.APEX_PAYLOAD) },
+        omitted = listOf(TETHERING, CELLBROADCAST),
+        approxBytes = 523_914_830L,
+        hasReturnApp = true,
+    )
+
+    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, LINEAGE_O1Q_A15, AXION_O1Q_A15, ONEUI95, ONEUI95_F8, ONEUI95_A16, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16)
 
     fun byId(id: String, sets: List<PackageSet> = ALL): PackageSet? = sets.firstOrNull { it.id == id }
 }

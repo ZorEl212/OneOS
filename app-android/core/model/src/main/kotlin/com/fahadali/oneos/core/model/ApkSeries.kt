@@ -71,6 +71,7 @@ enum class ApkSeries(val id: String, val label: String, val profileIds: List<Str
             Profiles.ID_TAB_S10_LITE, Profiles.ID_TAB_S10_LITE_5G,
         ),
     ),
+    S21("s21", "Galaxy S21 (Snapdragon)", listOf(Profiles.ID_O1Q)),
     ;
 
     /** The sets this series' APK carries: every set its phones' systems use. */
