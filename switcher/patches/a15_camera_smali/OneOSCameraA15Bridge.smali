@@ -208,20 +208,35 @@
 .end method
 
 .method private static blacklist attrPid(Landroid/content/AttributionSourceState;)I
-    .locals 0
+    .locals 3
 
     .line 128
-    if-eqz p0, :cond_0
+    const/4 v0, -0x1
 
-    iget p0, p0, Landroid/content/AttributionSourceState;->pid:I
+    if-eqz p0, :cond_1
 
-    goto :goto_0
+    iget v1, p0, Landroid/content/AttributionSourceState;->pid:I
 
-    :cond_0
-    const/4 p0, -0x1
+    if-eq v1, v0, :cond_1
 
-    :goto_0
-    return p0
+    invoke-static {}, Landroid/os/Process;->myPid()I
+
+    move-result v2
+
+    if-eq v1, v2, :cond_1
+
+    iget v2, p0, Landroid/content/AttributionSourceState;->uid:I
+
+    invoke-static {}, Landroid/os/Process;->myUid()I
+
+    move-result p0
+
+    if-eq v2, p0, :cond_1
+
+    return v1
+
+    :cond_1
+    return v0
 .end method
 
 .method private static blacklist attrPkg(Landroid/content/AttributionSourceState;)Ljava/lang/String;
@@ -263,20 +278,27 @@
 .end method
 
 .method private static blacklist attrUid(Landroid/content/AttributionSourceState;)I
-    .locals 0
+    .locals 3
 
     .line 124
-    if-eqz p0, :cond_0
+    const/4 v0, -0x1
 
-    iget p0, p0, Landroid/content/AttributionSourceState;->uid:I
+    if-eqz p0, :cond_1
 
-    goto :goto_0
+    iget v1, p0, Landroid/content/AttributionSourceState;->uid:I
 
-    :cond_0
-    const/4 p0, -0x1
+    if-eq v1, v0, :cond_1
 
-    :goto_0
-    return p0
+    invoke-static {}, Landroid/os/Process;->myUid()I
+
+    move-result v2
+
+    if-eq v1, v2, :cond_1
+
+    return v1
+
+    :cond_1
+    return v0
 .end method
 
 .method private static blacklist rotationOverride(Landroid/content/res/CameraCompatibilityInfo;)I

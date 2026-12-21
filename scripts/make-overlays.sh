@@ -357,6 +357,16 @@ BUILDS = [
         "vold": "719510a69fc95ca8e942a8b4d920210220f7a6e83cfc8dab2eb5090c7cd623c3",
         "service.incremental.so": "f685dd87a27078b3c4e6a6e6e96e274fa77647697ae880ad38dbc7cd80958fee",
     }, [("vold", 0xccfd, NAME), ("service.incremental.so", 0x4de61, NAME)]),
+    # AxionOS 2.9 (Android 16 QPR2 BP4A.251205.006, o1q_oneos user pico release-keys):
+    # vold's only "\0vold\0" at 0xd8cc (adrp 0xd000 + add 0x8cd at 0x60418),
+    # try_start's only tbz w19, #0, +0xd4 at 0x5fdd0 (right after isDeclared via vtable +0x48),
+    # service.incremental.so's only "\0vold\0" at 0x618c8 (adr 0x618c9 at 0xb8cb0, adrp+add at 0xbb2a0).
+    # com.android.crashrecovery.capex keeps AOSP's RescueParty.isDisabled().
+    ("AxionOS 2.9 BP4A.251205.006 (o1q_oneos)", {
+        "vold": "839810faf79196992e709624c0b43383410dcf3093b637d8ac038fc388d772bb",
+        "service.incremental.so": "4182853db620c0dd1bf155593f89b59682ab6703fd5ddebbf82fb0f644448683",
+        "crashrecovery-aosp.capex": "964b176352c9d1904196f2a7f58ac2aafce61fc5199dd0b316a4694efde90a45",
+    }, [("vold", 0xd8cc, NAME), ("vold", 0x5fdd0, TRY_START), ("service.incremental.so", 0x618c8, NAME)]),
 ]
 def read(name):
     p = os.path.join(work, name)

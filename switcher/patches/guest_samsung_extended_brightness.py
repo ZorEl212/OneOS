@@ -38,14 +38,10 @@ def main(root):
     tdir = dex_dir(root, target)
     changed_dirs = set()
 
-    # Install OneOSSamsungBacklight.smali alongside LightsService$LightImpl.smali.
-    dst_helper = os.path.join(root, tdir, "com/android/server/lights/OneOSSamsungBacklight.smali")
-    if not os.path.isfile(dst_helper) or "trySet(IF)Z" not in open(dst_helper, encoding="utf-8").read():
-        shutil.copyfile(HELPER_SMALI, dst_helper)
-        changed_dirs.add(tdir)
-
     txt = open(target, encoding="utf-8").read()
-    if f"{HELPER_DESC}->trySet(IF)Z" not in txt:
+    already_hooked = f"{HELPER_DESC}->trySet(IF)Z" in txt
+    m = None
+    if not already_hooked:
         m = re.search(
             r"(\.method public setBrightness\(FI\)V\b.*?)(:try_start_\d+\s*\n\s*"
             r"invoke-static \{([vp]\d+)\}, Lcom/android/internal/display/BrightnessSynchronizer;->brightnessFloatToInt\(F\)I)",
@@ -53,7 +49,19 @@ def main(root):
             re.S,
         )
         if not m:
-            sys.exit("guest_samsung_extended_brightness: BrightnessSynchronizer.brightnessFloatToInt not found in setBrightness(FI)V")
+            print(
+                "guest_samsung_extended_brightness: AOSP setBrightness(FI)V anchor not found, skipping (OEM LightsService)",
+                file=sys.stderr,
+            )
+            return
+
+    # Install OneOSSamsungBacklight.smali alongside LightsService$LightImpl.smali only once anchor is verified.
+    dst_helper = os.path.join(root, tdir, "com/android/server/lights/OneOSSamsungBacklight.smali")
+    if not os.path.isfile(dst_helper) or "trySet(IF)Z" not in open(dst_helper, encoding="utf-8").read():
+        shutil.copyfile(HELPER_SMALI, dst_helper)
+        changed_dirs.add(tdir)
+
+    if not already_hooked:
         r_brt = m.group(3)
         # p0 is `this` in non-static setBrightness(FI)V; v0 is dead at :cond_1 right before shl-int/lit8 v0.
         inject = (

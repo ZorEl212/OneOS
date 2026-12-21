@@ -53,7 +53,9 @@ def install_bridge_smali(root):
     existing = sorted(glob.glob(os.path.join(root, "smali*", "android/hardware/camera2/impl/OneOSCameraA15Bridge.smali")))
     if existing:
         existing_txt = open(existing[0], encoding="utf-8").read()
-        if "makeMirrorModes(" in existing_txt and "isNonZero(J)Z" in existing_txt:
+        if ("makeMirrorModes(" in existing_txt
+                and "isNonZero(J)Z" in existing_txt
+                and "Landroid/os/Process;->myUid()I" in existing_txt):
             return None
         target_dex = dex_dir(root, existing[0])
     else:
@@ -98,12 +100,22 @@ def patch_camera_device_impl(root):
     if not re.match(rf"\s*(?:if-eqz|if-nez)\s+{re.escape(reg_mq)},", m.group(4)):
         reg_wide = m.group(5)
         reg_this = m.group(6)
+        # D8/R8 often shares `const/4 v3, 0x1` between writeToParcel(parcel, 1) and
+        # later `mRemoteDeviceInit = true`; replay any const/* loads in the else branch
+        # (except those targeting the wide result register) so ART verifier sees identical types.
+        wide_hi = re.sub(r"\d+$", lambda n: str(int(n.group(0)) + 1), reg_wide)
+        else_consts = []
+        for cm in re.finditer(r"^[ \t]*(const(?:/4|/16|/high16)?[ \t]+([vp]\d+),[ \t]+[^\n]+)$", m.group(4), re.M):
+            if cm.group(2) not in (reg_mq, reg_wide, reg_this, wide_hi):
+                else_consts.append(f"    {cm.group(1).strip()}\n\n")
+        else_consts_txt = "".join(else_consts)
         replacement = (
             f"{m.group(1)}"
             f"    if-eqz {reg_mq}, :cond_oneos_no_fmq\n\n"
             f"{m.group(4)}\n\n"
             f"    goto :goto_oneos_fmq_done\n\n"
             f"    :cond_oneos_no_fmq\n"
+            f"{else_consts_txt}"
             f"    const-wide/16 {reg_wide}, 0x0\n\n"
             f"    iput-wide {reg_wide}, {reg_this}, Landroid/hardware/camera2/impl/CameraDeviceImpl;->mFMQReader:J\n\n"
             f"    :goto_oneos_fmq_done"
@@ -154,6 +166,9 @@ def patch_camera_device_impl(root):
 def patch_capture_result_extras(root):
     path = find_smali(root, "android/hardware/camera2/impl/CaptureResultExtras.smali")
     txt = open(path, encoding="utf-8").read()
+    if "multiResConcurrentReadersStartInfo" not in txt:
+        # Android 16 (SDK 36) CaptureResultExtras has no MultiResConcurrentReadersStartInfo field.
+        return None
     pat = re.compile(
         r"sget-object ([vp]\d+), Landroid/hardware/camera2/impl/MultiResConcurrentReadersStartInfo;->CREATOR:Landroid/os/Parcelable\$Creator;\s*\n\s*"
         r"invoke-virtual \{[vp]\d+, \1\}, Landroid/os/Parcel;->createTypedArray\(Landroid/os/Parcelable\$Creator;\)\[Ljava/lang/Object;\s*\n\s*"
