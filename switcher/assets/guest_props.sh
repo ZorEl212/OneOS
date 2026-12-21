@@ -662,6 +662,37 @@ add)
                 ;;
         esac
     fi
+    # Samsung firmware sets partition.*.verified=2 (logging) alongside enforcing verity;
+    # align 2 -> 1 in-place (same length) for the session and restore via $OVR on return.
+    if [ "${ONEOS_GUEST_VERIFIED_COHERENCE:-1}" = 1 ] &&
+       [ "$(getprop ro.boot.verifiedbootstate)" = green ] &&
+       [ "$(getprop ro.boot.veritymode)" = enforcing ]; then
+        for _vp in system vendor product odm; do
+            _vk="partition.$_vp.verified"
+            _vv=$(getprop "$_vk")
+            if [ "$_vv" = 2 ] && grep -qxF "$_vk" "$HOST" && "$RP" -n "$_vk" 1 2>/dev/null; then
+                echo "$_vk=$_vv" >> "$OVR"
+            fi
+        done
+    fi
+    # Blank host-set --inline-max-code-units=0 when no guest Xposed framework is enabled
+    # so guest dexopt compiles app odex files normally.
+    if [ "${ONEOS_GUEST_CLEAN_DEX2OAT_FLAGS:-1}" = 1 ]; then
+        _dfk=dalvik.vm.dex2oat-flags
+        _dfv=$(getprop "$_dfk")
+        case "$_dfv" in
+            *--inline-max-code-units=0*)
+                _gv_on=0
+                for _gm in "$STAGE/data/oneos_root/adb/modules/zygisk_vector" "$STAGE/data/oneos_root/adb/modules/zygisk_lsposed"; do
+                    [ -d "$_gm" ] && [ ! -f "$_gm/disable" ] && [ ! -f "$_gm/remove" ] && _gv_on=1
+                done
+                if [ "$_gv_on" = 0 ] && grep -qxF "$_dfk" "$HOST" && "$RP" -n "$_dfk" "" 2>/dev/null; then
+                    echo "$_dfk=$_dfv" >> "$OVR"
+                    echo "guest_props: $_dfk cleared for the session (was '$_dfv')"
+                fi
+                ;;
+        esac
+    fi
     # Bluetooth audio offload (run 44: the earbuds connected, audio stayed on the
     # speaker). A2DP keeps One UI's offload: Samsung's QTI HAL turns its offload
     # path on from the vendor parameter l_a2dp_format, which guest_start.sh now
@@ -2595,7 +2626,8 @@ ro.miui.backdrop_sampling_enabled=true"
     a17_guest=$(sed -n 's/^ro.build.version.sdk=//p' "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
     # 0.5.51: also another Android 17 image whose set brings its Android 17 modules for One UI 8 (ColorOS 17 on the
     # S22s: uprobestats_payload.img staged), as guest_prepare.sh's A17_ON_A16; OxygenOS 17 Pad on tablets unchanged.
-    if { [ "$a17_host" = 35 ] || [ "$a17_host" = 36 ]; } && [ "$a17_guest" = 37 ] &&
+    if { { [ "$a17_host" = 35 ] && { [ "$a17_guest" = 36 ] || [ "$a17_guest" = 37 ]; }; } ||
+         { [ "$a17_host" = 36 ] && [ "$a17_guest" = 37 ]; }; } &&
        { grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null || [ -f "$STAGE/uprobestats_payload.img" ]; }; then
         for key in ro.build.version.sdk ro.build.version.sdk_full ro.build.version.release \
                    ro.build.version.release_or_codename ro.build.version.release_or_preview_display ro.build.version.codename; do
@@ -2656,6 +2688,18 @@ ro.miui.backdrop_sampling_enabled=true"
                 echo "guest_props: $key=true for the session (experimental One UI 9.5 on One UI 8: camera off)" ||
                 echo "!!! guest_props: could not set $key; the guest's camera stack may still call One UI 8's cameraserver"
         fi
+    fi
+    # Galaxy S21 (o1q): Samsung's HIDL Lights HAL clamps backlight writes at 255 even though panel0-backlight
+    # runs 0..459. Enable OneOSSamsungBacklight for the session on stock/prebuilt GSIs that do not set the prop
+    # themselves; removed on return. ONEOS_SAMSUNG_EXT_BACKLIGHT=0 leaves it unset.
+    if [ "${ONEOS_PROFILE:-}" = o1q ] && [ "${ONEOS_SAMSUNG_EXT_BACKLIGHT:-1}" = 1 ] &&
+       [ -z "$(getprop persist.sys.phh.samsung_backlight)" ] &&
+       [ -r /sys/class/backlight/panel0-backlight/max_brightness ] &&
+       [ "$(cat /sys/class/backlight/panel0-backlight/max_brightness 2>/dev/null)" -gt 255 ] 2>/dev/null; then
+        key=persist.sys.phh.samsung_backlight
+        grep -qxF "$key" "$ADDED" 2>/dev/null || printf '%s\n' "$key" >> "$ADDED"
+        "$RP" -n "$key" 1 2>/dev/null &&
+            echo "guest_props: $key=1 for the session (o1q extended backlight panel)"
     fi
     # oneui8test13: One UI 9.5's SurfaceFlinger takes the panel's base density from ro.sf.init.lcd_density
     # alone ("ro.sf.init.lcd_density must be defined as a build property"), and without it falls back to 213:
@@ -2922,7 +2966,7 @@ remove)
     [ -s "$STAGE/guest_props.blank" ] && "$RP" -n -f "$STAGE/guest_props.blank" 2>/dev/null
     while read -r op key; do
         case "$op" in
-            P) "$RP" -p --delete "$key" 2>/dev/null && removed=$((removed + 1)) ;;
+            P) ( umask 0077; "$RP" -p --delete "$key" 2>/dev/null || "$RP" -n -p --delete "$key" 2>/dev/null ) && removed=$((removed + 1)) ;;
             D) "$RP" --delete "$key" 2>/dev/null && removed=$((removed + 1)) ;;
         esac
     done < "$STAGE/guest_props.plan"
@@ -3128,8 +3172,8 @@ restore-persist)
         op=${line%% *}; val=${line#* }
         case "$op" in
             B) if "$RP" -n "$val" "" 2>/dev/null; then echo "$val" >> "$BLANKED.persist"; blanked_p=$((blanked_p + 1)); else failed=$((failed + 1)); fi ;;
-            D) if "$RP" -p --delete "$val" 2>/dev/null; then deleted=$((deleted + 1)); else failed=$((failed + 1)); fi ;;
-            R) if "$RP" -p "${val%%=*}" "${val#*=}" 2>/dev/null; then restored=$((restored + 1)); else failed=$((failed + 1)); fi ;;
+            D) if ( umask 0077; "$RP" -p --delete "$val" 2>/dev/null || "$RP" -n -p --delete "$val" 2>/dev/null ); then deleted=$((deleted + 1)); else failed=$((failed + 1)); fi ;;
+            R) if ( umask 0077; "$RP" -p "${val%%=*}" "${val#*=}" 2>/dev/null || "$RP" -n -p "${val%%=*}" "${val#*=}" 2>/dev/null ); then restored=$((restored + 1)); else failed=$((failed + 1)); fi ;;
         esac
     done < "$plan"
     if [ -s "$BLANKED.persist" ]; then

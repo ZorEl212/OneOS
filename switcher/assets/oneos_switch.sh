@@ -1,6 +1,18 @@
 #!/system/bin/sh
 # The OneOS session: the userspace takeover (started from WeWaffles' OneLineage
 # switch_to_lineage.sh).
+# If launched by an app su still in untrusted_app/priv_app while kernel SELinux
+# is Permissive (and init's cached /sys/fs/selinux/status still enforces
+# property_service), transition to u:r:shell:s0 so init allows ctl.* and resetprop -p.
+if [ "${ONEOS_CTX_REEXEC:-0}" != 1 ] && [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 0 ]; then
+    case "$(id -Z 2>/dev/null)" in
+        u:r:untrusted_app*|u:r:priv_app*)
+            if command -v runcon >/dev/null 2>&1; then
+                ONEOS_CTX_REEXEC=1 exec runcon u:r:shell:s0 /system/bin/sh "$0" "$@"
+            fi
+            ;;
+    esac
+fi
 STAGE="/data/local/tmp/oneos"
 # ONEOS_APP=1 (session.env): started by the OneOS app's root script. Then every
 # preflight check below has to pass. Without it (the owner's adb loop,
@@ -470,11 +482,19 @@ echo "preflight: switch start $(date +%T)"
 # preflight only read). Without this the snapshot below is useless and the
 # return could not restore One UI's props: on some KernelSU/APatch builds
 # resetprop cannot rewrite /data/property or rejects -p --delete, and that only
-# showed up at return time. Its own throwaway prop, deleted again; a failure
-# here is before the snapshot, so One UI is untouched.
-if ! "$RP" -p persist.oneos.probe 1 2>/dev/null || [ "$("$RP" persist.oneos.probe 2>/dev/null)" != 1 ] ||
-   ! "$RP" -p --delete persist.oneos.probe 2>/dev/null; then
-    "$RP" -p --delete persist.oneos.probe 2>/dev/null
+# showed up at return time. Fall back to -n -p (direct store+memory write,
+# umask 0077 to keep /data/property/persistent_properties 0600) when init's
+# property_service denies the caller's SELinux context.
+_rp_probe_ok=0
+if ( umask 0077; "$RP" -p persist.oneos.probe 1 2>/dev/null ) && [ "$("$RP" persist.oneos.probe 2>/dev/null)" = 1 ] &&
+   ( umask 0077; "$RP" -p --delete persist.oneos.probe 2>/dev/null ); then
+    _rp_probe_ok=1
+elif ( umask 0077; "$RP" -n -p persist.oneos.probe 1 2>/dev/null ) && [ "$("$RP" persist.oneos.probe 2>/dev/null)" = 1 ] &&
+     ( umask 0077; "$RP" -n -p --delete persist.oneos.probe 2>/dev/null ); then
+    _rp_probe_ok=1
+fi
+if [ "$_rp_probe_ok" != 1 ]; then
+    ( umask 0077; "$RP" -p --delete persist.oneos.probe 2>/dev/null || "$RP" -n -p --delete persist.oneos.probe 2>/dev/null )
     echo "ERROR: resetprop cannot write persist props on this phone; not switching (One UI's props could not be restored on return)."
     exit 1
 fi
@@ -1206,11 +1226,16 @@ fi
 # keeps the rest of the guest boot from tripping over labels we cannot predict.
 # return_to_oneui.sh restores enforcing.
 # Sync /sys/fs/selinux/status page (userspace libselinux in servicemanager/hwservicemanager)
-# if the kernel was put in permissive without updating the status mmap page.
-if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 0 ] &&
-   [ "$($BB od -An -tx4 -j8 -N4 /sys/fs/selinux/status 2>/dev/null | $BB tr -d ' \n')" = "00000001" ]; then
-    setenforce 1 2>/dev/null || true
-fi
+# from domains permitted to call setenforce 0 while enforcing (u:r:su:* / u:r:magisk:* / u:r:shell:*).
+# Never run setenforce 1 from u:r:untrusted_app / u:r:priv_app (top of script already re-execs to u:r:shell:s0).
+case "$(id -Z 2>/dev/null || true)" in
+    u:r:su:*|u:r:magisk:*|u:r:shell:*)
+        if [ "$(cat /sys/fs/selinux/enforce 2>/dev/null)" = 0 ] &&
+           [ "$($BB od -An -tx4 -j8 -N4 /sys/fs/selinux/status 2>/dev/null | $BB tr -d ' \n')" = "00000001" ]; then
+            setenforce 1 2>/dev/null || true
+        fi
+        ;;
+esac
 setenforce 0 2>/dev/null || true
 echo "preflight: logs and watches done $(date +%T)"
 echo "SELinux mode: $(getenforce 2>/dev/null || echo unknown)"
@@ -1625,7 +1650,23 @@ if [ "${ONEOS_GAP_SPLASH:-1}" = 1 ]; then
     fi
 fi
 setprop ctl.stop zygote
+rm -f "$STAGE/tmp/oneos_stopped_host_fw" "$STAGE/tmp/oneos_stopped_host_fw.env"
 for _vd in $(pidof vectord lspd 2>/dev/null); do
+    _vcwd=$(readlink "/proc/$_vd/cwd" 2>/dev/null || true)
+    if [ -n "${BB:-}" ] && [ -n "$_vcwd" ] && [ -x "$_vcwd/daemon" ] && [ -f "$_vcwd/daemon.apk" ]; then
+        if [ ! -f "$STAGE/tmp/oneos_stopped_host_fw.env" ] && [ -r "/proc/$_vd/environ" ]; then
+            ( umask 077; tr '\000' '\n' < "/proc/$_vd/environ" 2>/dev/null | grep -E '^(PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT)=' > "$STAGE/tmp/oneos_stopped_host_fw.env" || true )
+        fi
+        kill -TERM "$_vd" 2>/dev/null || true
+        _vw=0
+        while [ $_vw -lt 15 ] && kill -0 "$_vd" 2>/dev/null; do sleep 0.1; _vw=$((_vw + 1)); done
+        kill -0 "$_vd" 2>/dev/null && { kill -KILL "$_vd" 2>/dev/null || true; sleep 0.1; }
+        if ! kill -0 "$_vd" 2>/dev/null; then
+            echo "$_vcwd" >> "$STAGE/tmp/oneos_stopped_host_fw"
+            echo "Vector/LSPosed daemon $_vd stopped cleanly for session (socket closed; will restart on return)"
+            continue
+        fi
+    fi
     kill -STOP "$_vd" 2>/dev/null && echo "Vector/LSPosed daemon $_vd paused for session (prevents ctl.restart zygote)"
 done
 # zygote64_32 phones (Galaxy S23): One UI's 32-bit zygote is a service of its
@@ -2126,7 +2167,7 @@ fi
 rm -f "$STAGE/data/netd_restarted"
 _sw_hsdk=$(getprop ro.build.version.sdk)
 _sw_gsdk=$(sed -n 's/^ro.build.version.sdk=//p' "$STAGE/rootfs/system/build.prop" 2>/dev/null | tail -n 1)
-if [ "${_sw_hsdk:-0}" -le 35 ] 2>/dev/null && [ "${_sw_gsdk:-0}" -ge 37 ] 2>/dev/null; then
+if [ "${_sw_hsdk:-0}" -le 35 ] 2>/dev/null && [ "${_sw_gsdk:-0}" -ge 36 ] 2>/dev/null; then
     oneos_boot_stop 2>/dev/null || true
     "$BB" pkill -9 -f 'OneOSBootStatus' 2>/dev/null || true
     "$BB" pkill -9 -f 'boot_status.sh' 2>/dev/null || true
