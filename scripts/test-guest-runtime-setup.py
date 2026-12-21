@@ -118,4 +118,108 @@ exit 1
   self.assertIn('unshare(CLONE_NEWNS)',body)
   self.assertIn('MS_REC|MS_SLAVE',body)
   self.assertLess(body.index('unshare(CLONE_NEWNS)'),body.index('PR_SET_SECCOMP'))
+ def test_prepare_hardens_guest_adb_permissions_even_under_umask_0000(self):
+  script=(ROOT/'switcher/assets/guest_runtime.sh').read_text()
+  start=script.index('\nprepare)')+len('\nprepare)\n')
+  end=script.index('\n    # /system/xbin/su is the copied passthrough binary',start)
+  body=script[start:end]
+  with tempfile.TemporaryDirectory() as d:
+   stage=Path(d)
+   state=stage/'data/oneos_root';a=state/'adb';(state/'adb/modules/zygisk_vector').mkdir(parents=True)
+   (stage/'rootfs/data/adb/ksu').mkdir(parents=True)
+   (stage/'rootfs/data/adb/oneos/bin').mkdir(parents=True)
+   (stage/'rootfs/data/adb/oneos/run/stale_dir').mkdir(parents=True)
+   (state/'enabled').touch()
+   for p in [a/'ksu/bin',a/'service.d',a/'post-fs-data.d',a/'oneos/bin',a/'oneos/run/zygisk/lib64',
+             a/'oneos/framework-state/zygisk_vector/lspd/config',a/'modules_update']:
+    p.mkdir(parents=True,exist_ok=True);os.chmod(p,0o777)
+   os.chmod(a/'modules/zygisk_vector',0o777)
+   (a/'modules/zygisk_vector/.oneos-framework').write_text('vector\n')
+   (a/'oneos/grants').write_text('pkg 15000\n');os.chmod(a/'oneos/grants',0o666)
+   (a/'oneos/run/late.log').write_text('old\n');os.chmod(a/'oneos/run/late.log',0o666)
+   outside=stage/'outside_target';outside.write_text('keep\n');os.chmod(outside,0o666)
+   (a/'modules/zygisk_vector/escape_link').symlink_to(outside)
+   for name in ['guest_root','guest_zygiskd','guest_zygisk_ptrace','guest_zygisk.so','guest_runtime.sh']:
+    (stage/name).write_text('#!/bin/sh\n');(stage/name).chmod(0o755)
+   bb=stage/'busybox'
+   bb.write_text('#!/bin/sh\ncmd="$1"; shift; exec "$cmd" "$@"\n');bb.chmod(0o755)
+   # Run under umask 0000 to reproduce permissive root-shell inheritance
+   runner=(
+    'set -eu\numask 0000\n'
+    + ('umask 022\n' if '\numask 022\n' in script else '')
+    + f'S="{stage}"\nR="{stage}/rootfs"\nSTATE="{state}"\nB="{bb}"\n'
+    + 'getprop() { echo arm64-v8a; }\n'
+    + body.replace('/data/adb/ksu/bin/busybox',str(bb))
+   )
+   res=subprocess.run(['sh','-c',runner],capture_output=True,text=True)
+   self.assertEqual(0,res.returncode,res.stderr)
+   self.assertEqual(0o711,(stage/'data/oneos_run').stat().st_mode & 0o777)
+   self.assertEqual(0o700,state.stat().st_mode & 0o777)
+   mode=lambda rel: (a/rel).stat().st_mode & 0o777
+   for rel in ['.','oneos','oneos/run','ksu','ksu/bin','modules','modules_update',
+               'service.d','post-fs-data.d','oneos/bin','oneos/framework-state',
+               'oneos/framework-state/zygisk_vector','oneos/framework-state/zygisk_vector/lspd','lspd']:
+    self.assertEqual(0o700,mode(rel),rel)
+   for rel in ['oneos/run/zygisk','oneos/run/zygisk/lib64']:
+    self.assertEqual(0o750,mode(rel),rel)
+   for rel in ['oneos/framework','oneos/run/session.log','oneos/run/late.log','oneos/grants']:
+    self.assertEqual(0o600,mode(rel),rel)
+   self.assertEqual(0,mode('modules/zygisk_vector') & 0o022)
+   self.assertEqual(0,mode('oneos/framework-state/zygisk_vector/lspd/config') & 0o022)
+   # Unmounted guest /data/adb holds only the root:system (0710/0750) zygisk bridge
+   gadb=stage/'rootfs/data/adb'
+   self.assertFalse((gadb/'ksu').exists())
+   self.assertFalse((gadb/'oneos/bin').exists())
+   self.assertFalse((gadb/'oneos/run/stale_dir').exists())
+   for rel in ['.','oneos','oneos/run']:
+    self.assertEqual(0o710,(gadb/rel).stat().st_mode & 0o777,rel)
+   for rel in ['oneos/run/zygisk','oneos/run/zygisk/lib64','oneos/run/zygisk/lib64/libzygisk.so']:
+    self.assertEqual(0o750,(gadb/rel).stat().st_mode & 0o777,rel)
+   # Symlink target outside /data/adb was not modified
+   self.assertEqual(0o666,outside.stat().st_mode & 0o777)
+ def test_guest_root_ns_isolation_and_local_tmp_hardened(self):
+  src=(ROOT/'switcher/native/guest_root.c').read_text()
+  self.assertIn('#define SOCK RUN_DIR "/su.sock"',src)
+  self.assertIn('enter_root_ns(',src)
+  self.assertIn('unshare(CLONE_NEWNS)',src)
+  prep=(ROOT/'switcher/assets/guest_prepare.sh').read_text()
+  self.assertIn('$BB chown 0:0 "$STAGE/data/local"',prep)
+  self.assertIn('$BB chmod 0751 "$STAGE/data/local"',prep)
+  self.assertIn('$BB chown 2000:2000 "$STAGE/data/local/tmp"',prep)
+  self.assertIn('$BB chmod 0771 "$STAGE/data/local/tmp"',prep)
+  for f in ['fix_app_dirs.sh','ensure_app_storage.sh','net_fix.sh','app_storage_loop.sh']:
+   self.assertIn(f'chmod 0700 "$STAGE/data/local/tmp/{f}"',prep)
+  start=(ROOT/'switcher/assets/guest_start.sh').read_text()
+  self.assertIn('( umask 077; exec /system/bin/sh /data/oneos_runtime.sh late > /data/oneos_root/adb/oneos/run/late.log 2>&1 ) &',start)
+  self.assertIn('exec /system/xbin/su --launch',start)
+  rt=(ROOT/'switcher/assets/guest_runtime.sh').read_text()
+  self.assertIn('"$A/oneos/bin/su" --clear-service serial',rt)
+ def test_resume_host_restarts_stopped_host_framework_with_saved_env(self):
+  script=(ROOT/'switcher/assets/guest_runtime.sh').read_text()
+  vr=script[script.index('\nverify-return)'):script.index('\nresume-host)')]
+  self.assertIn('[ "$pid" = stop ] && continue',vr)
+  with tempfile.TemporaryDirectory() as d:
+   stage=Path(d)
+   base=stage/'tmp/guest_runtime_baseline';base.mkdir(parents=True)
+   fw=stage/'fw';fw.mkdir()
+   (fw/'daemon.apk').write_text('apk')
+   out_file=stage/'restarted.txt'
+   (fw/'daemon').write_text(f'#!/bin/sh\n# org.matrix.vector.daemon.VectorDaemon\nprintf "%s|%s|%s\\n" "$(pwd)" "$BOOTCLASSPATH" "$*" > "{out_file}"\n')
+   (fw/'daemon').chmod(0o755)
+   (base/'host-frameworks').write_text(f'stop {fw}\n')
+   (base/'host-frameworks.env').write_text('BOOTCLASSPATH=/host/framework.jar\nIGNORED=evil\n')
+   busy=stage/'busybox'
+   busy.write_text('#!/bin/sh\ncase "$1" in setsid) shift; exec "$@";; unshare) shift; shift; exec "$@";; mount) exit 0;; esac\nexit 1\n')
+   busy.chmod(0o755)
+   patched=script.replace('/data/adb/ksu/bin/busybox',str(busy)).replace('/system/bin/sh','/bin/sh')
+   rh=patched[patched.index('\nresume-host)'):patched.index('\nprepare)')]
+   runner=f'set -eu\nS="{stage}"\npidof() {{ return 1; }}\ncase "$1" in\n{rh}\nesac\nwait\n'
+   res=subprocess.run(['sh','-c',runner,'test','resume-host'],capture_output=True,text=True)
+   self.assertEqual(0,res.returncode,res.stderr)
+   self.assertFalse((base/'host-frameworks').exists())
+   self.assertFalse((base/'host-frameworks.env').exists())
+   for _ in range(30):
+    if out_file.exists() and out_file.read_text().strip(): break
+    import time; time.sleep(0.05)
+   self.assertEqual(f'{fw}|/host/framework.jar|--system-server-max-retry=3',out_file.read_text().strip())
 if __name__=='__main__': unittest.main()

@@ -18,7 +18,7 @@ class RootPermissionsModel(application: Application) : AndroidViewModel(applicat
     var observer: ((State)->Unit)?=null
     private fun publish(next:State) { state=next;observer?.invoke(next) }
     private fun identity() {
-        check(java.io.File("/data/adb/oneos/run/su.sock").exists()) { getApplication<Application>().getString(R.string.gm_rp_inactive) }
+        check(GuestRuntime.isSocketActive()) { getApplication<Application>().getString(R.string.gm_rp_inactive) }
         val result=GuestRuntime.command("--oneos-info")
         check(result.first==0 && result.second.trim()=="OneOS guest root API 1 manager=${getApplication<Application>().packageName}") { getApplication<Application>().getString(R.string.gm_rp_needs_update) }
     }

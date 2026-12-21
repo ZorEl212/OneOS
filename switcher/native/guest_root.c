@@ -13,6 +13,8 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <linux/android/binder.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <linux/audit.h>
@@ -27,7 +29,10 @@
 #include <stdint.h>
 
 #define BASE "/data/adb/oneos"
-#define SOCK BASE "/run/su.sock"
+#define STATE_ADB "/data/oneos_root/adb"
+#define STATE_BASE STATE_ADB "/oneos"
+#define RUN_DIR "/data/oneos_run"
+#define SOCK RUN_DIR "/su.sock"
 #define GRANTS BASE "/grants"
 #define PACKAGES "/data/system/packages.list"
 #define MANAGER "com.fahadali.oneos.guest"
@@ -43,6 +48,11 @@ static void reap(int sig) { (void)sig;while(waitpid(-1,NULL,WNOHANG)>0){} }
 static int safe_package(const char *s) {
     if (!*s || strlen(s)>255)return 0;
     for(;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='A'&&*s<='Z')||(*s>='0'&&*s<='9')||*s=='_'||*s=='.'))return 0;
+    return 1;
+}
+static int safe_id(const char *s) {
+    if (!*s || *s=='.' || strlen(s)>127)return 0;
+    for(;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='A'&&*s<='Z')||(*s>='0'&&*s<='9')||*s=='_'||*s=='.'||*s=='-'))return 0;
     return 1;
 }
 static int package_uid(const char *package, unsigned *uid) {
@@ -169,7 +179,7 @@ static void serve(int server) {
                     close(server);close(c);setsid();
                     for(int j=0;j<3;j++)dup2(fds[j],j);
                     for(int j=0;j<3;j++)if(fds[j]>2)close(fds[j]);
-                    clearenv();setenv("PATH","/system/bin:/system/xbin:/data/adb/ksu/bin",1);
+                    clearenv();setenv("PATH","/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin",1);
                     setenv("HOME","/",1);setenv("USER","root",1);setenv("LOGNAME","root",1);
                     setenv("ANDROID_ROOT","/system",1);setenv("ANDROID_DATA","/data",1);
                     setenv("ANDROID_ART_ROOT","/apex/com.android.art",1);
@@ -237,6 +247,44 @@ static int client(int op,const char *arg) {
     if(sendmsg(c,&msg,MSG_NOSIGNAL)<0){perror("sendmsg");close(c);return 1;}
     int status=1;if(recv(c,&status,sizeof(status),MSG_WAITALL)!=(ssize_t)sizeof(status))status=1;close(c);return status;
 }
+/* Enter a private rslave mount namespace for guest root daemons and lifecycle
+ * hooks where /data/adb -> /data/oneos_root/adb, /data/adb/lspd -> selected
+ * framework state, and /data/adb/oneos/run/zygisk binds back to the guest's
+ * shared zygisk bridge directory (for zygote64/system_server cp64.sock).
+ * Keeps /data/adb and /data/adb/lspd mounts out of zygote64 and app namespaces. */
+static int enter_root_ns(char **argv) {
+    if(unshare(CLONE_NEWNS)||mount(NULL,"/",NULL,MS_REC|MS_SLAVE,NULL)){perror("guest root namespace isolate");return 1;}
+    char selected[128]="zygisk_vector";
+    FILE *ff=fopen(STATE_BASE "/framework","re");
+    if(ff){
+        if(fgets(selected,sizeof(selected),ff))selected[strcspn(selected,"\r\n")]=0;
+        fclose(ff);
+    }
+    if(!safe_id(selected)){fprintf(stderr,"OneOS: invalid guest framework id\n");return 1;}
+    char lspd_src[256];
+    if(snprintf(lspd_src,sizeof(lspd_src),"%s/framework-state/%s/lspd",STATE_BASE,selected)>=(int)sizeof(lspd_src))return 1;
+    /* Stage the guest namespace's plain /data/adb/oneos/run/zygisk dir onto
+     * STATE_BASE/run/zygisk (local to this rslave namespace), recursively bind
+     * STATE_ADB onto /data/adb so /data/adb/oneos/run/zygisk shares the exact
+     * same inode as zygote64's view without needing symlinks or /proc/self/fd. */
+    struct stat zorig,zafter;
+    if(stat(BASE "/run/zygisk",&zorig)){perror("guest root zygisk bridge stat");return 1;}
+    if(mount(BASE "/run/zygisk",STATE_BASE "/run/zygisk",NULL,MS_BIND,NULL)||
+       mount(NULL,STATE_BASE "/run/zygisk",NULL,MS_PRIVATE,NULL)){perror("guest root zygisk bridge");return 1;}
+    if(mount(STATE_ADB,"/data/adb",NULL,MS_BIND|MS_REC,NULL)||
+       mount(NULL,"/data/adb",NULL,MS_REC|MS_PRIVATE,NULL)||
+       mount(lspd_src,"/data/adb/lspd",NULL,MS_BIND,NULL)||
+       mount(NULL,"/data/adb/lspd",NULL,MS_PRIVATE,NULL)){perror("guest root private adb bind");return 1;}
+    (void)umount2(STATE_BASE "/run/zygisk",MNT_DETACH);
+    struct stat sa,sb;
+    if(stat(STATE_ADB,&sa)||stat("/data/adb",&sb)||sa.st_dev!=sb.st_dev||sa.st_ino!=sb.st_ino||
+       stat(STATE_ADB "/modules",&sa)||stat("/data/adb/modules",&sb)||sa.st_dev!=sb.st_dev||sa.st_ino!=sb.st_ino||
+       stat(BASE "/run/zygisk",&zafter)||zorig.st_dev!=zafter.st_dev||zorig.st_ino!=zafter.st_ino){
+        fprintf(stderr,"OneOS: private adb bind identity mismatch\n");return 1;
+    }
+    setenv("ONEOS_ROOT_NS","1",1);
+    execv(argv[0],argv);perror("exec");return 1;
+}
 /* Isolate framework daemon (e.g. Vector's `mount tmpfs /data/resource-cache`)
  * in a private rslave mount namespace, then prevent its dex2oat helper from
  * entering host init's mount namespace via setns. Inherited across fork/exec;
@@ -255,6 +303,116 @@ static int guard_exec(char **argv) {
     if(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)||prctl(PR_SET_SECCOMP,SECCOMP_MODE_FILTER,&filter)){perror("guest namespace guard");return 1;}
     execv(argv[0],argv);perror("exec");return 1;
 }
+/* Evict a stale host-registered service (e.g. host vectord's "serial") from the
+ * shared servicemanager without unpausing or touching the host process: replace
+ * the entry with a throwaway local binder via IServiceManager::addService and
+ * immediately close /dev/binder so ServiceManager::binderDied() erases it. */
+static int clear_service(const char *name) {
+    size_t nlen=strlen(name);
+    if(!nlen||nlen>127)return 1;
+    for(size_t i=0;i<nlen;i++){
+        char c=name[i];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'||c=='/'))return 1;
+    }
+    int fd=open("/dev/binder",O_RDWR|O_CLOEXEC);
+    if(fd<0)return 1;
+    size_t map_sz=128*1024;
+    void *mapped=mmap(NULL,map_sz,PROT_READ,MAP_PRIVATE,fd,0);
+    if(mapped==MAP_FAILED){close(fd);return 1;}
+    uint8_t data[512];
+    size_t pos=0;
+    /* writeInterfaceToken("android.os.IServiceManager") */
+    uint32_t u32;
+    u32=0;memcpy(data+pos,&u32,4);pos+=4;            /* strict_mode */
+    u32=0xffffffffu;memcpy(data+pos,&u32,4);pos+=4;  /* work_source_uid */
+    u32=0x53595354u;memcpy(data+pos,&u32,4);pos+=4;  /* 'SYST' header */
+    static const char ism[]="android.os.IServiceManager";
+    u32=(uint32_t)(sizeof(ism)-1);memcpy(data+pos,&u32,4);pos+=4;
+    for(size_t i=0;i<sizeof(ism);i++){uint16_t ch=(uint8_t)ism[i];memcpy(data+pos,&ch,2);pos+=2;}
+    while(pos&3)data[pos++]=0;
+    /* writeUtf8AsUtf16(name) */
+    u32=(uint32_t)nlen;memcpy(data+pos,&u32,4);pos+=4;
+    for(size_t i=0;i<=nlen;i++){uint16_t ch=(uint8_t)name[i];memcpy(data+pos,&ch,2);pos+=2;}
+    while(pos&3)data[pos++]=0;
+    /* writeStrongBinder(local_binder) */
+    binder_size_t obj_off=pos;
+    struct flat_binder_object obj;
+    memset(&obj,0,sizeof(obj));
+    obj.hdr.type=BINDER_TYPE_BINDER;
+    obj.flags=0x7f|FLAT_BINDER_FLAG_ACCEPTS_FDS;
+    obj.binder=(binder_uintptr_t)0x1000;
+    obj.cookie=(binder_uintptr_t)0x1000;
+    memcpy(data+pos,&obj,sizeof(obj));pos+=sizeof(obj);
+    u32=0x0cu;memcpy(data+pos,&u32,4);pos+=4;        /* Stability::SYSTEM */
+    u32=0;memcpy(data+pos,&u32,4);pos+=4;            /* allowIsolated=false */
+    u32=8;memcpy(data+pos,&u32,4);pos+=4;            /* DUMP_FLAG_PRIORITY_DEFAULT */
+    /* Try A14/A15 AP3A (3), A16-A18 (5), and A15 QPR1/2 (4) addService slots. */
+    static const uint32_t codes[]={3,5,4};
+    int cleared=0;
+    for(size_t ci=0;ci<3&&!cleared;ci++){
+        struct { uint32_t cmd; struct binder_transaction_data tr; } __attribute__((packed)) tx;
+        memset(&tx,0,sizeof(tx));
+        tx.cmd=BC_TRANSACTION;
+        tx.tr.target.handle=0;
+        tx.tr.code=codes[ci];
+        tx.tr.flags=0;
+        tx.tr.data_size=pos;
+        tx.tr.offsets_size=sizeof(obj_off);
+        tx.tr.data.ptr.buffer=(binder_uintptr_t)data;
+        tx.tr.data.ptr.offsets=(binder_uintptr_t)&obj_off;
+        uint8_t rbuf[512];
+        struct binder_write_read bwr;
+        memset(&bwr,0,sizeof(bwr));
+        bwr.write_size=sizeof(tx);
+        bwr.write_buffer=(binder_uintptr_t)&tx;
+        bwr.read_size=sizeof(rbuf);
+        bwr.read_buffer=(binder_uintptr_t)rbuf;
+        int done=0;
+        for(int iter=0;iter<8&&!done;iter++){
+            if(ioctl(fd,BINDER_WRITE_READ,&bwr)<0)break;
+            size_t rpos=0;
+            while(rpos+4<=(size_t)bwr.read_consumed){
+                uint32_t rcmd;memcpy(&rcmd,rbuf+rpos,4);rpos+=4;
+                if(rcmd==BR_NOOP||rcmd==BR_TRANSACTION_COMPLETE||rcmd==BR_SPAWN_LOOPER){
+                    continue;
+                }else if(rcmd==BR_INCREFS||rcmd==BR_ACQUIRE||rcmd==BR_RELEASE||rcmd==BR_DECREFS){
+                    rpos+=sizeof(struct binder_ptr_cookie);
+                }else if(rcmd==BR_DEAD_BINDER||rcmd==BR_CLEAR_DEATH_NOTIFICATION_DONE){
+                    rpos+=sizeof(binder_uintptr_t);
+                }else if(rcmd==BR_ERROR){
+                    rpos+=4;done=1;break;
+                }else if(rcmd==BR_FAILED_REPLY||rcmd==BR_DEAD_REPLY){
+                    done=1;break;
+                }else if(rcmd==BR_REPLY){
+                    if(rpos+sizeof(struct binder_transaction_data)>(size_t)bwr.read_consumed){done=1;break;}
+                    struct binder_transaction_data rtr;
+                    memcpy(&rtr,rbuf+rpos,sizeof(rtr));
+                    rpos+=sizeof(rtr);
+                    int32_t st=-1;
+                    if(rtr.data_size>=4&&rtr.data.ptr.buffer)memcpy(&st,(const void*)(uintptr_t)rtr.data.ptr.buffer,4);
+                    if(rtr.data.ptr.buffer){
+                        struct { uint32_t cmd; binder_uintptr_t ptr; } __attribute__((packed)) fb={BC_FREE_BUFFER,rtr.data.ptr.buffer};
+                        struct binder_write_read fbw;memset(&fbw,0,sizeof(fbw));
+                        fbw.write_size=sizeof(fb);fbw.write_buffer=(binder_uintptr_t)&fb;
+                        (void)ioctl(fd,BINDER_WRITE_READ,&fbw);
+                    }
+                    if(st==0)cleared=1;
+                    done=1;break;
+                }else{
+                    done=1;break;
+                }
+            }
+            memset(&bwr,0,sizeof(bwr));
+            bwr.read_size=sizeof(rbuf);
+            bwr.read_buffer=(binder_uintptr_t)rbuf;
+        }
+    }
+    munmap(mapped,map_sz);
+    close(fd);
+    if(cleared)usleep(20000);
+    return cleared?0:1;
+}
+
 /* Catch only our child's app_process exec, never seize host init or scan PIDs. */
 static int launch(void) {
     pid_t pid=fork();if(pid<0)return 1;
@@ -272,13 +430,15 @@ static int launch(void) {
             do { stopped=waitpid(pid,&w,WUNTRACED); } while(stopped<0&&errno==EINTR);
             if(stopped!=pid||!WIFSTOPPED(w)||WSTOPSIG(w)!=SIGSTOP){kill(pid,SIGKILL);waitpid(pid,NULL,0);return 1;}
             char number[24];snprintf(number,sizeof(number),"%d",pid);
-            pid_t injector=fork();if(!injector){execl(BASE "/bin/zygisk-ptrace64","zygisk-ptrace64","trace",number,"--spawn",NULL);_exit(127);}
+            const char *ptracer=!access(STATE_BASE "/bin/zygisk-ptrace64",X_OK)?STATE_BASE "/bin/zygisk-ptrace64":BASE "/bin/zygisk-ptrace64";
+            const char *proof_path=!access(STATE_BASE "/run",W_OK)?STATE_BASE "/run/injection.pid":BASE "/run/injection.pid";
+            pid_t injector=fork();if(!injector){execl(ptracer,"zygisk-ptrace64","trace",number,"--spawn",NULL);_exit(127);}
             if(injector<0)return 1;int result;while(waitpid(injector,&result,0)<0&&errno==EINTR){}
             if(!WIFEXITED(result)||WEXITSTATUS(result)){kill(pid,SIGKILL);waitpid(pid,NULL,0);fprintf(stderr,"OneOS: guest injection failed; boot aborted\n");return 1;}
-            FILE *proof=fopen(BASE "/run/injection.pid","we");
+            FILE *proof=fopen(proof_path,"we");
             if(proof){fprintf(proof,"%d\n",pid);fclose(proof);}
             kill(pid,SIGCONT);while(waitpid(pid,&w,0)<0&&errno==EINTR){}
-            unlink(BASE "/run/injection.pid");return WIFEXITED(w)?WEXITSTATUS(w):1;
+            unlink(proof_path);return WIFEXITED(w)?WEXITSTATUS(w):1;
         }
         if(ptrace(PTRACE_SETOPTIONS,pid,0,(void*)(long)PTRACE_O_TRACEEXEC)||ptrace(PTRACE_CONT,pid,0,0))return 1;
     }
@@ -287,14 +447,16 @@ static int launch(void) {
 int main(int argc,char **argv) {
     signal(SIGPIPE,SIG_IGN);
     if(argc==2&&!strcmp(argv[1],"--daemon")){
-        if(getuid()!=0)return 1;umask(077);unlink(SOCK);
+        if(getuid()!=0)return 1;umask(077);(void)mkdir(RUN_DIR,0711);(void)chmod(RUN_DIR,0711);unlink(SOCK);
         int s=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0);struct sockaddr_un a={.sun_family=AF_UNIX};strcpy(a.sun_path,SOCK);
         if(s<0||bind(s,(struct sockaddr*)&a,sizeof(a))||chmod(SOCK,0666)||listen(s,16)){perror("guest root daemon");return 1;}
         signal(SIGCHLD,reap);serve(s);return 0;
     }
     if(argc==3&&!strcmp(argv[1],"--unpack"))return unpack(argv[2]);
     if(argc==2&&!strcmp(argv[1],"--host-audit"))return host_audit();
+    if(argc>=3&&!strcmp(argv[1],"--root-ns"))return getuid()?1:enter_root_ns(argv+2);
     if(argc>=3&&!strcmp(argv[1],"--guard-exec"))return getuid()?1:guard_exec(argv+2);
+    if(argc==3&&!strcmp(argv[1],"--clear-service"))return getuid()?1:clear_service(argv[2]);
     if(argc==2&&!strcmp(argv[1],"--launch"))return getuid()?1:launch();
     if(argc==2&&!strcmp(argv[1],"--oneos-info"))return client(INFO,"");
     if(argc==2&&!strcmp(argv[1],"--oneos-list"))return client(LIST,"");

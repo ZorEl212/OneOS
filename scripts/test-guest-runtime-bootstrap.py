@@ -76,9 +76,9 @@ class BootstrapTest(unittest.TestCase):
             body = stage('uninstall', 'install')
             self.assertEqual(body.count('A=/data/adb\n'), 1)
             # The guest's PATH has no meaning on the build server.
-            self.assertEqual(body.count(' PATH=/system/bin:/system/xbin:/data/adb/ksu/bin\n'), 1)
+            self.assertEqual(body.count(' PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin\n'), 1)
             script = 'set -eu\n' + body.replace('A=/data/adb\n', 'A="%s"\n' % adb).replace(
-                ' PATH=/system/bin:/system/xbin:/data/adb/ksu/bin\n', '\n')
+                ' PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin\n', '\n')
             started = time.time()
             try:
                 run = subprocess.run(['sh', '-c', script], preexec_fn=ignore_sigterm, timeout=30,

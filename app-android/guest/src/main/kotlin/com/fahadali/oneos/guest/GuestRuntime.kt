@@ -16,8 +16,13 @@ object GuestRuntime {
     }
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    fun suPath(): String = when {
+        java.io.File("/system/xbin/su").exists() -> "/system/xbin/su"
+        java.io.File("/system/system_ext/bin/su").exists() -> "/system/system_ext/bin/su"
+        else -> "/system_ext/bin/su"
+    }
     fun command(vararg args: String): Pair<Int, String> {
-        val p = ProcessBuilder(listOf("/system/xbin/su") + args).redirectErrorStream(true).start()
+        val p = ProcessBuilder(listOf(suPath()) + args).redirectErrorStream(true).start()
         val out = boundedOutput(p.inputStream)
         return p.waitFor() to out
     }
@@ -32,9 +37,10 @@ object GuestRuntime {
         return result.second
     }
     fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+    fun isSocketActive(): Boolean = java.io.File("/data/oneos_run/su.sock").exists() || java.io.File("/data/adb/oneos/run/su.sock").exists()
     fun control(vararg args: String) = shell("/system/bin/sh /data/oneos_runtime.sh control " + args.joinToString(" ") { quote(it) })
     fun read(ctx: Context): State {
-        check(java.io.File("/data/adb/oneos/run/su.sock").exists()) { "Guest root runtime is inactive" }
+        check(isSocketActive()) { "Guest root runtime is inactive" }
         val info = command("--oneos-info")
         check(info.first == 0 && info.second.trim() == "OneOS guest root API 1 manager=${ctx.packageName}") { "Guest root runtime is inactive or needs an update" }
         val lines = control("status").lineSequence().map { it.removePrefix("@@RESULT ") }.toList()

@@ -98,7 +98,7 @@ if awk '$5 ~ "^/postinstall(/|$)"' /proc/self/mountinfo | grep -q .; then
 fi
 echo "[Pivoted Root] Host root detached from /postinstall"
 
-export PATH=/system/bin:/system/xbin
+export PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin
 
 # OneOS: /mnt and /storage came in from the host, and its pass_through,
 # installer, androidwritable, runtime and user views are binds of the phone's
@@ -4891,7 +4891,10 @@ esac
 echo "[Pivoted Root] Launching guest Zygote & SystemServer via zygote_exec..."
 if [ -f /data/oneos_root/enabled ]; then
     /system/bin/sh /data/oneos_runtime.sh pre || exit 3
-    /system/bin/sh /data/oneos_runtime.sh late > /data/adb/oneos/run/late.log 2>&1 &
-    exec /data/adb/oneos/bin/su --launch
+    ( umask 077; exec /system/bin/sh /data/oneos_runtime.sh late > /data/oneos_root/adb/oneos/run/late.log 2>&1 ) &
+    if [ -x /system/xbin/su ]; then
+        exec /system/xbin/su --launch
+    fi
+    exec /system/system_ext/bin/su --launch
 fi
 exec /data/zygote_exec
