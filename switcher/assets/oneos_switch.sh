@@ -15,6 +15,10 @@ APP="${ONEOS_APP:-0}"
 # 0, the persist snapshot, the watchdogs, disable_rescue and the BPF update,
 # and that exit undid none of them.
 refuse() {
+    if [ -f "$STAGE/tmp/guest_runtime_baseline/allowlist.protected" ] ||
+       [ -f "$STAGE/tmp/guest_runtime_baseline/host-frameworks" ]; then
+        STAGE="$STAGE" /system/bin/sh "$STAGE/guest_runtime.sh" resume-host 2>/dev/null || true
+    fi
     echo "PREFLIGHT REFUSED: $*"
     echo "Nothing on the phone was changed; One UI keeps running."
     exit 2
@@ -987,7 +991,7 @@ setprop oneos.ksu.mgr_pkg "" 2>/dev/null
 setprop oneos.ksu.mgr_appid "" 2>/dev/null
 KSU_DIR="$STAGE/data/oneos_ksu"
 rm -f "$KSU_DIR/manager" "$KSU_DIR/manager.apk" 2>/dev/null
-if [ -x /data/adb/ksud ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then
+if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ -x /data/adb/ksud ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then
     KSU_PKG="" KSU_ID=""
     for p in me.weishu.kernelsu com.rifsxd.ksunext com.sukisu.ultra app.kitsusu.manager; do
         u=$(awk -v p="$p" '$1 == p { print $2 }' /data/system/packages.list 2>/dev/null)
@@ -1626,6 +1630,25 @@ if [ "${ONEOS_GAP_SPLASH:-1}" = 1 ]; then
     fi
 fi
 setprop ctl.stop zygote
+rm -f "$STAGE/tmp/oneos_stopped_host_fw" "$STAGE/tmp/oneos_stopped_host_fw.env"
+for _vd in $(pidof vectord lspd 2>/dev/null); do
+    _vcwd=$(readlink "/proc/$_vd/cwd" 2>/dev/null || true)
+    if [ -n "${BB:-}" ] && [ -n "$_vcwd" ] && [ -x "$_vcwd/daemon" ] && [ -f "$_vcwd/daemon.apk" ]; then
+        if [ ! -f "$STAGE/tmp/oneos_stopped_host_fw.env" ] && [ -r "/proc/$_vd/environ" ]; then
+            ( umask 077; tr '\000' '\n' < "/proc/$_vd/environ" 2>/dev/null | grep -E '^(PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT)=' > "$STAGE/tmp/oneos_stopped_host_fw.env" || true )
+        fi
+        kill -TERM "$_vd" 2>/dev/null || true
+        _vw=0
+        while [ $_vw -lt 15 ] && kill -0 "$_vd" 2>/dev/null; do sleep 0.1; _vw=$((_vw + 1)); done
+        kill -0 "$_vd" 2>/dev/null && { kill -KILL "$_vd" 2>/dev/null || true; sleep 0.1; }
+        if ! kill -0 "$_vd" 2>/dev/null; then
+            echo "$_vcwd" >> "$STAGE/tmp/oneos_stopped_host_fw"
+            echo "Vector/LSPosed daemon $_vd stopped cleanly for session (socket closed; will restart on return)"
+            continue
+        fi
+    fi
+    kill -STOP "$_vd" 2>/dev/null && echo "Vector/LSPosed daemon $_vd paused for session (prevents ctl.restart zygote)"
+done
 # zygote64_32 phones (Galaxy S23): One UI's 32-bit zygote is a service of its
 # own, and stopping zygote leaves it running. The guest's system_server then
 # asked it to preload (SecondaryZygotePreload, as the phone lists 32-bit ABIs):

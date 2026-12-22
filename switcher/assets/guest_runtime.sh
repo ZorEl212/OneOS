@@ -2,6 +2,9 @@
 # OneOS full-stack experiment. Host setup and guest lifecycle share this file.
 # There are no calls to a host root manager or global injector monitor.
 set -eu
+# Never inherit a caller's permissive umask (e.g. 0000 from root shells):
+# root-owned directories under /data/adb must never be world-writable.
+umask 022
 S=${STAGE:-/data/local/tmp/oneos}
 R=$S/rootfs
 STATE=$S/data/oneos_root
@@ -12,6 +15,22 @@ verify_private_adb_bind() {
         [ "$expected" = "$actual" ] || return 1
     done
 }
+
+# Enter the isolated root-services mount namespace automatically for guest-side
+# lifecycle stages so /data/adb and /data/adb/lspd exist only for root daemons
+# and never appear in zygote64 or unprivileged app mount namespaces.
+case "${1:-}" in
+    uninstall|install|restore-props|pre|late)
+        _su_bin=''
+        if [ -x /system/xbin/su ]; then _su_bin=/system/xbin/su
+        elif [ -x /system/system_ext/bin/su ]; then _su_bin=/system/system_ext/bin/su
+        elif [ -x /system_ext/bin/su ]; then _su_bin=/system_ext/bin/su
+        fi
+        if [ "${ONEOS_ROOT_NS:-0}" != 1 ] && [ -n "$_su_bin" ] && [ -d /data/oneos_root/adb ]; then
+            exec "$_su_bin" --root-ns /system/bin/sh /data/oneos_runtime.sh "$@"
+        fi
+        ;;
+esac
 
 case "${1:-}" in
 control)
@@ -94,7 +113,7 @@ control)
         m="$A/modules/$id"
         [ -d "$m" ] && [ ! -L "$m" ] && [ ! -f "$m/remove" ] && [ -f "$m/action.sh" ] && [ ! -L "$m/action.sh" ] || exit 1
         cd "$m"
-        export MODPATH="$m" ASH_STANDALONE=1 PATH=/system/bin:/system/xbin:/data/adb/ksu/bin
+        export MODPATH="$m" ASH_STANDALONE=1 PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin
         exec /data/oneos_bin/busybox timeout 120 /data/oneos_bin/busybox sh "$m/action.sh"
         ;;
     toggle)
@@ -136,14 +155,49 @@ baseline)
     B=$S/tmp/guest_runtime_baseline
     mkdir -p "$B"
     rm -f "$B/ready"
+    busy=''
+    for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
+    rollback_baseline() {
+        if [ -f "$B/host-frameworks" ]; then
+            while read -r pid start; do
+                if [ "$pid" = stop ]; then
+                    dir=$start
+                    if [ -n "$busy" ] && [ -x "$dir/daemon" ] && [ -f "$dir/daemon.apk" ] && ! pidof vectord lspd >/dev/null 2>&1; then
+                        fargs=''; grep -q 'org\.matrix\.vector' "$dir/daemon" 2>/dev/null && fargs='--system-server-max-retry=3'
+                        (
+                            if [ -f "$B/host-frameworks.env" ]; then
+                                while IFS='=' read -r _k _v; do
+                                    case "$_k" in PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT) export "$_k=$_v" ;; esac
+                                done < "$B/host-frameworks.env"
+                            fi
+                            "$busy" setsid "$busy" unshare -m /system/bin/sh -c 'echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null; "$1" mount --make-rslave / 2>/dev/null; cd "$2" || exit 1; shift 2; exec /system/bin/sh "$@"' _ "$busy" "$dir" "$dir/daemon" $fargs </dev/null >/dev/null 2>&1 &
+                        )
+                    fi
+                    continue
+                fi
+                [ -r "/proc/$pid/stat" ] || continue
+                [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" = "$start" ] || continue
+                kill -CONT "$pid" 2>/dev/null || true
+            done < "$B/host-frameworks"
+            rm -f "$B/host-frameworks" "$B/host-frameworks.env"
+        fi
+        if [ -n "$busy" ] && [ -f "$B/allowlist.protected" ]; then
+            while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+                "$busy" umount /data/adb/ksu/.allowlist 2>/dev/null || break
+            done
+            rm -f "$B/allowlist.protected"
+        fi
+    }
     # Keep the host's persisted list intact even if an older kernel prunes its
     # live table after seeing a guest package event. Keep this read-only bind
-    # until reboot on an audit failure; remove it only after a matching audit.
+    # until reboot on an audit failure; remove it only after One UI returns cleanly.
     if [ -f /data/adb/ksu/.allowlist ] && [ ! -L /data/adb/ksu/.allowlist ]; then
-        cp /data/adb/ksu/.allowlist "$B/allowlist.saved"
-        busy=''
-        for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
         [ -n "$busy" ] || exit 1
+        # Unwind any stale read-only bind left by an interrupted switch so binds never stack.
+        while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+            "$busy" umount /data/adb/ksu/.allowlist || exit 1
+        done
+        cp /data/adb/ksu/.allowlist "$B/allowlist.saved.tmp" && mv -f "$B/allowlist.saved.tmp" "$B/allowlist.saved"
         "$busy" mount --bind "$B/allowlist.saved" /data/adb/ksu/.allowlist
         # BusyBox requires both operands for a file bind remount; the host
         # namespace's /proc/mounts need not list the bind we just created.
@@ -154,12 +208,35 @@ baseline)
         : > "$B/allowlist.protected"
     fi
     : > "$B/host-frameworks"
+    rm -f "$B/host-frameworks.env"
     for proc in /proc/[0-9]*; do
-        name=$({ tr '\000' ' ' < "$proc/cmdline"; } 2>/dev/null || true)
+        if [ -n "$busy" ]; then
+            name=$({ "$busy" tr '\000' ' ' < "$proc/cmdline"; } 2>/dev/null || true)
+        else
+            name=$({ head -c 4096 "$proc/cmdline" | tr '\000' ' '; } 2>/dev/null || true)
+        fi
         case "$name" in vectord|vectord' '*|lspd|lspd' '*|org.lsposed.lspd|org.lsposed.lspd' '*|org.matrix.vector.daemon|org.matrix.vector.daemon' '*)
             pid=${proc##*/}
-            start=$(awk '{print $22}' "$proc/stat")
-            kill -STOP "$pid" || exit 1
+            start=$(awk '{print $22}' "$proc/stat" 2>/dev/null || true)
+            [ -n "$start" ] || continue
+            cwd=$(readlink "$proc/cwd" 2>/dev/null || true)
+            if [ -n "$busy" ] && [ -n "$cwd" ] && [ -x "$cwd/daemon" ] && [ -f "$cwd/daemon.apk" ]; then
+                if [ ! -f "$B/host-frameworks.env" ] && [ -r "$proc/environ" ]; then
+                    ( umask 077; tr '\000' '\n' < "$proc/environ" 2>/dev/null | grep -E '^(PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT)=' > "$B/host-frameworks.env" || true )
+                fi
+                kill -TERM "$pid" 2>/dev/null || true
+                _w=0
+                while [ $_w -lt 15 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; _w=$((_w + 1)); done
+                kill -0 "$pid" 2>/dev/null && { kill -KILL "$pid" 2>/dev/null || true; sleep 0.1; }
+                if ! kill -0 "$pid" 2>/dev/null; then
+                    echo "stop $cwd" >> "$B/host-frameworks"
+                    continue
+                fi
+            fi
+            if ! kill -STOP "$pid"; then
+                rollback_baseline
+                exit 1
+            fi
             echo "$pid $start" >> "$B/host-frameworks"
             ;;
         esac
@@ -191,18 +268,53 @@ verify-return)
     [ ! -f "$B/allowlist" ] || sha256sum -c "$B/allowlist" || exit 1
     awk '{print $1, $2, $6}' /proc/modules | sort > "$B/return.kernel-modules"
     cmp -s "$B/kernel-modules" "$B/return.kernel-modules" || { echo 'Guest runtime: loaded kernel modules changed'; exit 1; }
+    # Verify paused host framework PIDs are unchanged without resuming them yet:
+    # waking host vectord/lspd before One UI's zygote and system_server recover
+    # lets them trigger `ctl.restart zygote` mid-return. resume-host runs last.
     if [ -f "$B/host-frameworks" ]; then
         while read -r pid start; do
+            [ "$pid" = stop ] && continue
             [ -r "/proc/$pid/stat" ] || continue
             [ "$(awk '{print $22}' "/proc/$pid/stat")" = "$start" ] || { echo 'Host framework process identity changed'; exit 1; }
-            kill -CONT "$pid" || exit 1
         done < "$B/host-frameworks"
     fi
+    echo 'Guest runtime: live host grants, manager, SELinux policy and kernel modules match baseline'
+    ;;
+resume-host)
+    B=$S/tmp/guest_runtime_baseline
+    busy=''
+    for x in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ ! -x "$x" ] || { busy=$x; break; }; done
     if [ -f "$B/allowlist.protected" ]; then
-        umount /data/adb/ksu/.allowlist || exit 1
+        if [ -n "$busy" ]; then
+            while awk '$5 == "/data/adb/ksu/.allowlist" { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; do
+                "$busy" umount /data/adb/ksu/.allowlist || exit 1
+            done
+        fi
         rm -f "$B/allowlist.protected"
     fi
-    echo 'Guest runtime: live host grants, manager, SELinux policy and kernel modules match baseline'
+    if [ -f "$B/host-frameworks" ]; then
+        while read -r pid start; do
+            if [ "$pid" = stop ]; then
+                dir=$start
+                if [ -n "$busy" ] && [ -x "$dir/daemon" ] && [ -f "$dir/daemon.apk" ] && ! pidof vectord lspd >/dev/null 2>&1; then
+                    fargs=''; grep -q 'org\.matrix\.vector' "$dir/daemon" 2>/dev/null && fargs='--system-server-max-retry=3'
+                    (
+                        if [ -f "$B/host-frameworks.env" ]; then
+                            while IFS='=' read -r _k _v; do
+                                case "$_k" in PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT) export "$_k=$_v" ;; esac
+                            done < "$B/host-frameworks.env"
+                        fi
+                        "$busy" setsid "$busy" unshare -m /system/bin/sh -c 'echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null; "$1" mount --make-rslave / 2>/dev/null; cd "$2" || exit 1; shift 2; exec /system/bin/sh "$@"' _ "$busy" "$dir" "$dir/daemon" $fargs </dev/null >/dev/null 2>&1 &
+                    )
+                fi
+                continue
+            fi
+            [ -r "/proc/$pid/stat" ] || continue
+            [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" = "$start" ] || continue
+            kill -CONT "$pid" 2>/dev/null || true
+        done < "$B/host-frameworks"
+        rm -f "$B/host-frameworks" "$B/host-frameworks.env"
+    fi
     ;;
 prepare)
     [ -f "$STATE/enabled" ] || exit 0
@@ -226,13 +338,36 @@ prepare)
         if [ -x "$rp" ]; then cp "$rp" "$A/ksu/bin/resetprop"; chmod 755 "$A/ksu/bin/resetprop"; break; fi
     done
     chmod 755 "$A/oneos/bin/"* "$A/ksu/bin/busybox"
-    chmod 711 "$A" "$A/oneos"
-    chmod 755 "$A/oneos/run" "$A/oneos/run/zygisk"
     : > "$A/oneos/run/session.log"
     rm -f "$A/oneos/run/injection.pid" "$A/oneos/run/su.sock" "$A/oneos/run/zygisk/cp64.sock" "$A/oneos/run/module-props"
+    mkdir -p "$S/data/oneos_run"
+    [ "$(id -u)" != 0 ] || "$B" chown 0:0 "$S/data/oneos_run"
+    chmod 711 "$S/data/oneos_run"
+    rm -f "$S/data/oneos_run/su.sock"
     if [ ! -d "$A/modules/zygisk_vector" ] && [ ! -d "$A/modules_update/zygisk_vector" ]; then
-        mkdir "$A/modules_update/zygisk_vector"
+        mkdir -m 755 "$A/modules_update/zygisk_vector"
         "$S/guest_root" --unpack "$A/modules_update/zygisk_vector" < "$S/guest_vector.bundle" || exit 1
+    fi
+    # Built-in Zygisk module: isolates guest su mounts (/system/xbin/su, /system/xbin,
+    # /system/bin/su, /system/system_ext/bin/su) in a private slave mount namespace for
+    # non-granted apps and requests DLCLOSE_MODULE_LIBRARY everywhere.
+    if [ -f "$S/guest_su_isolate.so" ]; then
+        ISO="$A/modules/oneos_su_isolate"
+        if [ ! -f "$ISO/module.prop" ] && [ ! -f "$A/modules_update/oneos_su_isolate/module.prop" ]; then
+            ISO="$A/modules_update/oneos_su_isolate"
+            rm -rf "$ISO" && mkdir -m 755 "$ISO" "$ISO/zygisk" || exit 1
+            printf '%s\n' \
+                'id=oneos_su_isolate' \
+                'name=OneOS su isolation' \
+                'version=1' \
+                'versionCode=1' \
+                'author=OneOS' \
+                'description=Detaches the guest su entry point in the mount namespace of apps that were not granted guest root.' \
+                > "$ISO/module.prop" || exit 1
+            cp "$S/guest_su_isolate.so" "$ISO/zygisk/arm64-v8a.so" || exit 1
+        elif [ -d "$ISO/zygisk" ] && ! "$B" cmp -s "$S/guest_su_isolate.so" "$ISO/zygisk/arm64-v8a.so" 2>/dev/null; then
+            cp "$S/guest_su_isolate.so" "$ISO/zygisk/arm64-v8a.so" || exit 1
+        fi
     fi
     selected=zygisk_vector
     [ ! -f "$STATE/framework" ] || selected=$(cat "$STATE/framework")
@@ -246,25 +381,84 @@ prepare)
     done
     mkdir -p "$A/oneos/framework-state/$selected/lspd" "$A/lspd"
     printf '%s\n' "$selected" > "$A/oneos/framework"
+    # Normalize DAC modes on both fresh and pre-existing guest root trees:
+    # - /data/oneos_run (0711) holds su.sock, so /data/oneos_root and private adb stay root-only (0700).
+    # - /data/adb in the guest namespace holds only the root:system (0710/0750) zygisk bridge
+    #   (no /data/adb or /data/adb/lspd bind mounts in zygote64/app mount namespaces).
+    # - ksu, modules, service.d, post-fs-data.d, oneos/bin, framework-state and lspd are root-only (0700).
+    [ "$(id -u)" != 0 ] || "$B" chown 0:0 "$STATE" "$A" "$A/oneos" "$A/oneos/run"
+    chmod 700 "$STATE" "$A" "$A/oneos" "$A/oneos/run"
+    [ "$(id -u)" != 0 ] || "$B" chown 0:1000 "$A/oneos/run/zygisk" "$A/oneos/run/zygisk/lib64"
+    chmod 750 "$A/oneos/run/zygisk" "$A/oneos/run/zygisk/lib64"
+    chmod 700 "$A/ksu" "$A/ksu/bin" "$A/modules" "$A/modules_update" \
+        "$A/service.d" "$A/post-fs-data.d" "$A/oneos/bin" \
+        "$A/oneos/framework-state" "$A/oneos/framework-state/$selected" \
+        "$A/oneos/framework-state/$selected/lspd" "$A/lspd"
+    chmod 600 "$A/oneos/framework" "$A/oneos/run/session.log"
+    [ ! -f "$A/oneos/run/late.log" ] || chmod 600 "$A/oneos/run/late.log"
+    [ ! -f "$A/oneos/grants" ] || chmod 600 "$A/oneos/grants"
+    # Strip any group/world write bits left by earlier runs without following symlinks.
+    "$B" find "$A/modules" "$A/modules_update" "$A/oneos/framework-state" \
+        ! -type l ! -type s -exec "$B" chmod go-w {} + 2>/dev/null || true
     cp "$S/guest_runtime.sh" "$S/data/oneos_runtime.sh"
-    # Bind the complete private root state, including framework and service.d.
-    "$B" mount --make-private "$R/data/adb"
-    "$B" mount --bind "$A" "$R/data/adb"
-    "$B" mount --make-rprivate "$R/data/adb"
-    "$B" mount --bind "$A/oneos/framework-state/$selected/lspd" "$R/data/adb/lspd"
-    "$B" mount --make-private "$R/data/adb/lspd"
-    # /system/xbin/su is the copied passthrough binary; replace only the guest target.
-    [ -f "$R/system/xbin/su" ] || { echo 'Guest runtime: guest su target missing'; exit 1; }
-    "$B" mount --bind "$S/guest_root" "$R/system/xbin/su"
-    "$B" mount --make-private "$R/system/xbin/su"
-    # Modules can expect either spelling. Never expose the host provider's su.
-    if [ -f "$R/system/bin/su" ]; then
+    # Prepare the unmounted guest /data/adb zygisk bridge (root:system 0710/0750):
+    # verify $R/data/adb is not mounted and never points to host /data/adb before cleaning.
+    if "$B" awk -v m="$R/data/adb" '$5 == m { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; then
+        echo 'Guest runtime: guest /data/adb unexpectedly mounted' >&2; exit 1
+    fi
+    host_adb_id=$("$B" stat -L -c %d:%i /data/adb 2>/dev/null || echo none)
+    guest_adb_id=$("$B" stat -L -c %d:%i "$R/data/adb" 2>/dev/null || echo missing)
+    [ "$guest_adb_id" != "$host_adb_id" ] || { echo 'Guest runtime: guest /data/adb resolves to host /data/adb' >&2; exit 1; }
+    mkdir -p "$R/data/adb"
+    for entry in "$R/data/adb/"*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ "${entry##*/}" = oneos ] || rm -rf "$entry"
+    done
+    for entry in "$R/data/adb/oneos/"*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ "${entry##*/}" = run ] || rm -rf "$entry"
+    done
+    for entry in "$R/data/adb/oneos/run/"*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ "${entry##*/}" = zygisk ] || rm -rf "$entry"
+    done
+    mkdir -p "$R/data/adb/oneos/run/zygisk/lib64"
+    cp "$S/guest_zygisk.so" "$R/data/adb/oneos/run/zygisk/lib64/libzygisk.so"
+    rm -f "$R/data/adb/oneos/run/zygisk/cp64.sock"
+    [ "$(id -u)" != 0 ] || "$B" chown 0:1000 "$R/data/adb" "$R/data/adb/oneos" "$R/data/adb/oneos/run" \
+        "$R/data/adb/oneos/run/zygisk" "$R/data/adb/oneos/run/zygisk/lib64" "$R/data/adb/oneos/run/zygisk/lib64/libzygisk.so"
+    chmod 710 "$R/data/adb" "$R/data/adb/oneos" "$R/data/adb/oneos/run"
+    chmod 750 "$R/data/adb/oneos/run/zygisk" "$R/data/adb/oneos/run/zygisk/lib64" "$R/data/adb/oneos/run/zygisk/lib64/libzygisk.so"
+    # /system/xbin/su is the copied passthrough binary (or /system/system_ext/bin/su
+    # on user builds without /system/xbin); replace/verify the guest target.
+    _su_bound=0
+    if [ ! -L "$R/system/xbin" ] && [ ! -L "$R/system/xbin/su" ] && [ -f "$R/system/xbin/su" ]; then
+        "$B" mount --bind "$S/guest_root" "$R/system/xbin/su"
+        "$B" mount --make-private "$R/system/xbin/su"
+        "$B" mount -o remount,bind,ro "$R/system/xbin/su" 2>/dev/null || true
+        _su_bound=1
+    fi
+    for _alt_dir in "$R/system/system_ext" "$R/system_ext"; do
+        # Never follow an absolute symlink like $R/system_ext -> /system/system_ext
+        # onto One UI's host partition while running outside chroot.
+        [ ! -L "$_alt_dir" ] && [ ! -L "$_alt_dir/bin" ] || continue
+        _alt_su="$_alt_dir/bin/su"
+        [ ! -L "$_alt_su" ] && [ -f "$_alt_su" ] || continue
+        if ! "$B" awk -v m="$_alt_su" '$5 == m { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; then
+            "$B" mount --bind "$S/guest_root" "$_alt_su"
+            "$B" mount --make-private "$_alt_su"
+            "$B" mount -o remount,bind,ro "$_alt_su" 2>/dev/null || true
+        fi
+        _su_bound=1
+        break
+    done
+    [ "$_su_bound" = 1 ] || { echo 'Guest runtime: guest su target missing'; exit 1; }
+    # Modules can expect /system/bin/su too. Never expose the host provider's su.
+    if [ ! -L "$R/system/bin" ] && [ ! -L "$R/system/bin/su" ] && [ -f "$R/system/bin/su" ]; then
         "$B" mount --bind "$S/guest_root" "$R/system/bin/su"
         "$B" mount --make-private "$R/system/bin/su"
+        "$B" mount -o remount,bind,ro "$R/system/bin/su" 2>/dev/null || true
     fi
-    # Literal /data/adb paths used by zygiskd and module scripts must resolve
-    # to this guest's private tree, including any nested modules mount.
-    verify_private_adb_bind || { echo 'Guest runtime: private adb bind identity mismatch' >&2; exit 1; }
     echo 'Guest runtime: separate permissions, module state and explicit guest injection enabled'
     ;;
 restore-props)
@@ -275,7 +469,7 @@ restore-props)
         while IFS='|' read -r key present value; do
             case "$key" in ''|*[!A-Za-z0-9._-]*) exit 1 ;; esac
             if [ "$present" = 1 ]; then "$A/ksu/bin/resetprop" -n "$key" "$value"
-            else "$A/ksu/bin/resetprop" --delete "$key"; fi
+            else "$A/ksu/bin/resetprop" -n "$key" "" 2>/dev/null || "$A/ksu/bin/resetprop" --delete "$key"; fi
         done < "$snapshot"
         rm -f "$snapshot"
     fi
@@ -295,7 +489,7 @@ uninstall)
     # side (guest_modules.sh), which stops a bootstrap left by a cleanup it had to end.
     echo "$bootstrap" > "$A/oneos/run/bootstrap.pid" || true
     trap 'kill -KILL "$bootstrap" 2>/dev/null || true; wait "$bootstrap" 2>/dev/null || true; rm -f "$A/oneos/run/bootstrap.pid" 2>/dev/null || true' EXIT
-    export ASH_STANDALONE=1 PATH=/system/bin:/system/xbin:/data/adb/ksu/bin
+    export ASH_STANDALONE=1 PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin
     for m in "$A/modules/"*; do
         [ -d "$m" ] && [ ! -L "$m" ] && [ -f "$m/remove" ] || continue
         id=${m##*/}
@@ -327,7 +521,7 @@ install)
     # SIGKILL, as in the uninstall stage above: a SIGTERM can be lost in the forked shell.
     trap 'kill -KILL "$bootstrap" 2>/dev/null || true; wait "$bootstrap" 2>/dev/null || true' EXIT
     A=/data/adb
-    export PATH=/system/bin:/system/xbin:/data/adb/ksu/bin
+    export PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin
     export ASH_STANDALONE=1
     B=/data/oneos_bin/busybox
     for m in "$A/modules"/*; do
@@ -359,8 +553,8 @@ pre)
     rm -f "$A/oneos/run/injection.pid" "$A/oneos/run/zygisk/cp64.sock"
     "$A/oneos/bin/su" --daemon >> "$A/oneos/run/session.log" 2>&1 &
     n=0
-    while [ ! -S "$A/oneos/run/su.sock" ]; do n=$((n+1)); [ "$n" -lt 50 ] || exit 1; sleep 0.1; done
-    export PATH=/system/bin:/system/xbin:/data/adb/ksu/bin
+    while [ ! -S /data/oneos_run/su.sock ]; do n=$((n+1)); [ "$n" -lt 50 ] || exit 1; sleep 0.1; done
+    export PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin
     export ASH_STANDALONE=1
     B=/data/oneos_bin/busybox
     for m in "$A/modules"/*; do
@@ -400,7 +594,14 @@ pre)
     [ -f "$framework/.oneos-framework" ] || { echo 'Guest runtime: selected framework is missing'; exit 1; }
     if [ ! -f "$framework/disable" ]; then
         [ -f "$framework/zygisk/arm64-v8a.so" ] || { echo 'Guest runtime: selected framework layout is not supported'; exit 1; }
-        ( cd "$framework"; exec "$A/oneos/bin/su" --guard-exec /system/bin/sh "$framework/daemon" ) >> "$A/oneos/run/session.log" 2>&1 &
+        fargs=''
+        if [ "$(cat "$framework/.oneos-framework" 2>/dev/null || true)" = vector ]; then
+            fargs='--system-server-max-retry=3'
+            # Clear any stale host "serial" registration before guest Vector starts
+            # so its IServiceCallback does not forward handshakes to a stopped/paused host binder.
+            "$A/oneos/bin/su" --clear-service serial 2>/dev/null || true
+        fi
+        ( cd "$framework"; exec "$A/oneos/bin/su" --guard-exec /system/bin/sh "$framework/daemon" $fargs ) >> "$A/oneos/run/session.log" 2>&1 &
     fi
     "$A/oneos/bin/zygiskd" --workdir "$A/oneos/run/zygisk" >> "$A/oneos/run/session.log" 2>&1 &
     n=0
@@ -443,7 +644,7 @@ late)
     # The same PATH as the pre stage, so service.sh / boot-completed.sh find resetprop
     # and the other root-manager tools (owner's F8U: Play Integrity Fix's service.sh
     # "resetprop: not found" on every call).
-    export PATH=/system/bin:/system/xbin:/data/adb/ksu/bin
+    export PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin
     # Wait for this guest's package/activity services before starting app_process
     # based framework daemons; they must not bind to stale host services.
     n=0
@@ -452,13 +653,17 @@ late)
     # guest_start.sh clears the shared boot flag before launching zygote;
     # only the new framework's completed boot releases this gate. Also require
     # this guest's integrated manager to have been discovered by package scan.
-    n=0
-    until pm path com.fahadali.oneos.guest 2>/dev/null | grep '^package:'; do
-        n=$((n+1)); [ "$n" -lt 300 ] || {
-            echo 'Guest runtime: Guest root manager was not discovered by the guest package manager'; exit 1;
-        }
-        sleep 1
-    done
+    if [ -f /oem/app/OneOSGuest/OneOSGuest.apk ] || [ -f /system_ext/app/OneOSGuest/OneOSGuest.apk ]; then
+        n=0
+        until pm path com.fahadali.oneos.guest 2>/dev/null | grep '^package:'; do
+            n=$((n+1)); [ "$n" -lt 300 ] || {
+                echo 'Guest runtime: Guest root manager was not discovered by the guest package manager'; exit 1;
+            }
+            sleep 1
+        done
+    else
+        echo 'Guest runtime: OneOSGuest.apk not staged; skipping manager wait before late module hooks'
+    fi
     # Each script's start in the shared log as well (session.log stays in the guest's /data and is
     # not in a report): S24 FE 0.4.73 b94e54fe, Pixel, after a module install and a soft reboot,
     # SystemUI got signal 15 2 s after boot_completed (boot.log 17:50:24.829), a display transition
@@ -480,5 +685,5 @@ late)
         [ ! -f "$script" ] || { started "service.d/${script##*/}"; /data/oneos_bin/busybox sh "$script" >> "$A/oneos/run/session.log" 2>&1 & }
     done
     ;;
-*) echo 'guest_runtime.sh: prepare | pre | customize | late' >&2; exit 2 ;;
+*) echo 'guest_runtime.sh: baseline | verify-return | resume-host | prepare | pre | customize | late' >&2; exit 2 ;;
 esac

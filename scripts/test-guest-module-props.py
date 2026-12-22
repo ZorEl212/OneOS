@@ -13,6 +13,6 @@ class ModulePropsTest(unittest.TestCase):
    rp=root/'ksu/bin/resetprop';rp.write_text('#!/bin/sh\nprintf "[%s][%s][%s]\\n" "$1" "$2" "${3-}" >> "$CALL_LOG"\n');rp.chmod(0o755)
    result=subprocess.run(['sh','-ec',RESTORE.replace('A=/data/adb','A='+d)],env={**os.environ,'CALL_LOG':str(root/'calls')},capture_output=True,text=True)
    self.assertEqual(0,result.returncode,result.stderr);calls=(root/'calls').read_text()
-   self.assertIn('[-n][ro.test.present][original value]',calls);self.assertIn('[-n][ro.test.empty][]',calls);self.assertIn('[--delete][ro.test.added][]',calls)
+   self.assertIn('[-n][ro.test.present][original value]',calls);self.assertIn('[-n][ro.test.empty][]',calls);self.assertIn('[-n][ro.test.added][]',calls)
    self.assertIn('$(touch /tmp/oneos-must-not-exist)|literal',calls);self.assertFalse(snap.exists())
 if __name__=='__main__':unittest.main()

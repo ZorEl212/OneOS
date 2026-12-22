@@ -763,7 +763,7 @@ if [ "$MODE" = inplace ]; then
     fi
 fi
 
-if [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
+if [ "$MODE" = inplace ] && [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
     if ! STAGE=/data/local/tmp/oneos /system/bin/sh /data/local/tmp/oneos/guest_runtime.sh verify-return; then
         echo "Guest full-stack runtime: return audit failed; reboot fallback"
         MODE=reboot
@@ -1549,6 +1549,32 @@ if [ -f "$S/perfsdk_stopped" ]; then
     rm -f "$S/perfsdk_stopped"
     say "Samsung perfsdkserver restarted for One UI return"
 fi
+# Wake or restart host Vector/LSPosed daemons before netd restarts zygote/zn-nsdaemon, so
+# VectorZygiskBridge inside the restarted One UI system_server connects on first try.
+if [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
+    STAGE=/data/local/tmp/oneos /system/bin/sh /data/local/tmp/oneos/guest_runtime.sh resume-host ||
+        say "!!! Guest runtime: resume-host failed (allowlist/host frameworks)"
+fi
+if [ -f /data/local/tmp/oneos/tmp/oneos_stopped_host_fw ]; then
+    while IFS= read -r _vdir; do
+        [ -x "$_vdir/daemon" ] && [ -f "$_vdir/daemon.apk" ] || continue
+        pidof vectord lspd >/dev/null 2>&1 && continue
+        _vargs=''; grep -q 'org\.matrix\.vector' "$_vdir/daemon" 2>/dev/null && _vargs='--system-server-max-retry=3'
+        (
+            if [ -f /data/local/tmp/oneos/tmp/oneos_stopped_host_fw.env ]; then
+                while IFS='=' read -r _k _v; do
+                    case "$_k" in PATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|STANDALONE_SYSTEMSERVER_JARS|ANDROID_ROOT|ANDROID_DATA|ANDROID_ART_ROOT|ANDROID_I18N_ROOT|ANDROID_TZDATA_ROOT) export "$_k=$_v" ;; esac
+                done < /data/local/tmp/oneos/tmp/oneos_stopped_host_fw.env
+            fi
+            "$BB" setsid "$BB" unshare -m /system/bin/sh -c '"$1" mount --make-rslave / 2>/dev/null; cd "$2" || exit 1; shift 2; exec /system/bin/sh "$@"' _ "$BB" "$_vdir" "$_vdir/daemon" $_vargs </dev/null >/dev/null 2>&1 &
+        )
+        say "Vector/LSPosed daemon restarted from $_vdir"
+    done < /data/local/tmp/oneos/tmp/oneos_stopped_host_fw
+    rm -f /data/local/tmp/oneos/tmp/oneos_stopped_host_fw /data/local/tmp/oneos/tmp/oneos_stopped_host_fw.env
+fi
+for _vd in $(pidof vectord lspd 2>/dev/null); do
+    kill -CONT "$_vd" 2>/dev/null && say "Vector/LSPosed daemon $_vd resumed"
+done
 setprop ctl.restart netd
 n=0
 while [ $n -lt 20 ] && [ "$(getprop init.svc.zygote)" != running ]; do sleep 0.5; n=$((n + 1)); done
@@ -1655,5 +1681,12 @@ if [ -d "$LOGS" ] && [ ! -L "$LOGS" ]; then
 fi
 "$BB" rm -rf $NODES
 echo "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) $(date +%s)" > $S/return_inplace.done
+if [ -f /data/local/tmp/oneos/data/oneos_root/enabled ]; then
+    STAGE=/data/local/tmp/oneos /system/bin/sh /data/local/tmp/oneos/guest_runtime.sh resume-host ||
+        say "!!! Guest runtime: resume-host failed (allowlist/host frameworks)"
+fi
+for _vd in $(pidof vectord lspd 2>/dev/null); do
+    kill -CONT "$_vd" 2>/dev/null && say "Vector/LSPosed daemon $_vd resumed"
+done
 echo oneos_return > /sys/power/wake_unlock 2>/dev/null
 say "One UI restored in place ($(getenforce))."
