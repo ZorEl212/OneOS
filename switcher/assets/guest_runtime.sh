@@ -432,14 +432,18 @@ prepare)
     # /system/xbin/su is the copied passthrough binary (or /system/system_ext/bin/su
     # on user builds without /system/xbin); replace/verify the guest target.
     _su_bound=0
-    if [ -f "$R/system/xbin/su" ]; then
+    if [ ! -L "$R/system/xbin" ] && [ ! -L "$R/system/xbin/su" ] && [ -f "$R/system/xbin/su" ]; then
         "$B" mount --bind "$S/guest_root" "$R/system/xbin/su"
         "$B" mount --make-private "$R/system/xbin/su"
         "$B" mount -o remount,bind,ro "$R/system/xbin/su" 2>/dev/null || true
         _su_bound=1
     fi
-    for _alt_su in "$R/system/system_ext/bin/su" "$R/system_ext/bin/su"; do
-        [ -f "$_alt_su" ] || continue
+    for _alt_dir in "$R/system/system_ext" "$R/system_ext"; do
+        # Never follow an absolute symlink like $R/system_ext -> /system/system_ext
+        # onto One UI's host partition while running outside chroot.
+        [ ! -L "$_alt_dir" ] && [ ! -L "$_alt_dir/bin" ] || continue
+        _alt_su="$_alt_dir/bin/su"
+        [ ! -L "$_alt_su" ] && [ -f "$_alt_su" ] || continue
         if ! "$B" awk -v m="$_alt_su" '$5 == m { f = 1 } END { exit !f }' /proc/self/mountinfo 2>/dev/null; then
             "$B" mount --bind "$S/guest_root" "$_alt_su"
             "$B" mount --make-private "$_alt_su"
@@ -450,7 +454,7 @@ prepare)
     done
     [ "$_su_bound" = 1 ] || { echo 'Guest runtime: guest su target missing'; exit 1; }
     # Modules can expect /system/bin/su too. Never expose the host provider's su.
-    if [ -f "$R/system/bin/su" ]; then
+    if [ ! -L "$R/system/bin" ] && [ ! -L "$R/system/bin/su" ] && [ -f "$R/system/bin/su" ]; then
         "$B" mount --bind "$S/guest_root" "$R/system/bin/su"
         "$B" mount --make-private "$R/system/bin/su"
         "$B" mount -o remount,bind,ro "$R/system/bin/su" 2>/dev/null || true

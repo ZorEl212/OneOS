@@ -381,6 +381,239 @@ class Kernel54AndA17SwitchHooksTest(unittest.TestCase):
         self.assertIn('guest_cpuset.before', rt)
         self.assertIn('guest_cgroups.created', rt)
 
+    def test_guest_props_raises_short_touch_timer_and_fixes_colliding_sf_phase_offsets(self):
+        props = Path(ASSETS, "guest_props.sh").read_text("utf-8")
+        # Both hooks must exist and run before the phase_offset=-1 neutralization block.
+        self.assertIn("TT=ro.surface_flinger.set_touch_timer_ms; TTM=${ONEOS_GUEST_TOUCH_TIMER_MIN:-1000}", props)
+        self.assertIn('ONEOS_GUEST_SF_PHASE_FIX:-1', props)
+        self.assertLess(
+            props.index('SurfaceFlinger dual-rate PhaseOffsets fix'),
+            props.index('if [ "$(getprop debug.sf.use_phase_offsets_as_durations)" = 1 ]; then'),
+            "SF phase fix must run before the phase_offset=-1 duration-mode cleanup block",
+        )
+        # Execute the extracted touch-timer + phase-fix + phase-cleanup blocks with mocked getprop/resetprop.
+        touch_blk = props.split(
+            "TT=ro.surface_flinger.set_touch_timer_ms;", 1
+        )[1].split("UCL=${ONEOS_GUEST_SF_UCLAMP:-384}", 1)[0]
+        touch_blk = "TT=ro.surface_flinger.set_touch_timer_ms;" + touch_blk
+        sf_blk = props.split(
+            'if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "${ONEOS_GUEST_SF_PHASE_FIX:-1}" = 1 ]', 1
+        )[1].split(
+            'if [ "${ONEOS_GUEST_SYSTEMSERVER_SPEED:-1}" = 1 ]; then', 1
+        )[0]
+        sf_blk = 'if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "${ONEOS_GUEST_SF_PHASE_FIX:-1}" = 1 ]' + sf_blk
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            stage = tdp / "stage"
+            (stage / "data").mkdir(parents=True)
+            (stage / "data/oneos_adaptive").write_text("")
+            (stage / "display_host.txt").write_text("supportedModes [{id=0, fps=120.0}, {id=3, fps=48.0}]\n")
+            db = tdp / "props.db"
+            db.write_text(
+                "ro.surface_flinger.set_touch_timer_ms=300\n"
+                "ro.surface_flinger.vsync_event_phase_offset_ns=-1\n"
+                "ro.surface_flinger.vsync_sf_event_phase_offset_ns=-1\n"
+                "debug.sf.early_app_phase_offset_ns=100000\n"
+                "debug.sf.early_phase_offset_ns=100000\n"
+                "debug.sf.high_fps_late_app_phase_offset_ns=100000\n"
+                "debug.sf.high_fps_late_sf_phase_offset_ns=100000\n"
+                "debug.sf.high_fps_early_app_phase_offset_ns=\n"
+            )
+            bin_dir = tdp / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "getprop").write_text(
+                f"#!/bin/sh\n"
+                f"if [ $# -eq 0 ]; then\n"
+                f"  while IFS='=' read -r k v; do printf '[%s]: [%s]\\n' \"$k\" \"$v\"; done < {db}\n"
+                f"else\n"
+                f"  awk -F= -v k=\"$1\" '$1==k {{sub(/^[^=]*=/, \"\"); print; exit}}' {db}\n"
+                f"fi\n"
+            )
+            (bin_dir / "resetprop").write_text(
+                f"#!/bin/sh\n"
+                f"[ \"$1\" = -n ] && shift\n"
+                f"k=\"$1\"; v=\"$2\"\n"
+                f"grep -v \"^$k=\" {db} > {db}.tmp 2>/dev/null || true\n"
+                f"printf '%s=%s\\n' \"$k\" \"$v\" >> {db}.tmp\n"
+                f"mv {db}.tmp {db}\n"
+            )
+            os.chmod(bin_dir / "getprop", 0o755)
+            os.chmod(bin_dir / "resetprop", 0o755)
+            ovr = tdp / "ovr"
+            added = tdp / "added"
+            ovr.write_text("")
+            added.write_text("")
+            script = (
+                f"STAGE={stage}\nRP={bin_dir}/resetprop\nOVR={ovr}\nADDED={added}\n"
+                f"ROOTFS={tdp}/rootfs\n"
+                + touch_blk + "\n" + sf_blk
+            )
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+            run = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+            final = dict(line.split("=", 1) for line in db.read_text().splitlines() if "=" in line)
+            self.assertEqual(final["ro.surface_flinger.set_touch_timer_ms"], "1000")
+            self.assertNotEqual(final.get("debug.sf.use_phase_offsets_as_durations"), "1")
+            self.assertEqual(final["ro.surface_flinger.vsync_event_phase_offset_ns"], "2000000")
+            self.assertEqual(final["ro.surface_flinger.vsync_sf_event_phase_offset_ns"], "6000000")
+            self.assertEqual(final["debug.sf.early_app_phase_offset_ns"], "2000000")
+            self.assertEqual(final["debug.sf.early_phase_offset_ns"], "6000000")
+            self.assertEqual(final["debug.sf.early_gl_app_phase_offset_ns"], "2000000")
+            self.assertEqual(final["debug.sf.early_gl_phase_offset_ns"], "4000000")
+            self.assertEqual(final["debug.sf.high_fps_late_app_phase_offset_ns"], "100000")
+            self.assertEqual(final["debug.sf.high_fps_late_sf_phase_offset_ns"], "1333333")
+            self.assertEqual(final["debug.sf.high_fps_early_app_phase_offset_ns"], "100000")
+            self.assertEqual(final["debug.sf.high_fps_early_phase_offset_ns"], "1333333")
+            self.assertEqual(final["debug.sf.high_fps_early_gl_app_phase_offset_ns"], "100000")
+            self.assertEqual(final["debug.sf.high_fps_early_gl_phase_offset_ns"], "333333")
+            self.assertEqual(final["debug.sf.hwc.min.duration"], "0")
+            self.assertEqual(final["debug.sf.enable_adpf_cpu_hint"], "false")
+            self.assertIn("ro.surface_flinger.set_touch_timer_ms=300", ovr.read_text())
+            self.assertIn("ro.surface_flinger.vsync_sf_event_phase_offset_ns=-1", ovr.read_text())
+            self.assertIn("debug.sf.high_fps_late_sf_phase_offset_ns=100000", ovr.read_text())
+            self.assertIn("debug.sf.high_fps_early_app_phase_offset_ns", added.read_text())
+            self.assertIn("debug.sf.hwc.min.duration", added.read_text())
+            self.assertIn("dual-rate PhaseOffsets fix", run.stdout)
+
+    def test_a15_camera_allows_aux_for_allowlisted_camera_apps_only(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("a15_camera", os.path.join(PATCHES, "a15_camera.py"))
+        a15_cam = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(a15_cam)
+        smali = """.class public final Landroid/hardware/camera2/CameraManager$CameraManagerGlobal;
+.super Ljava/lang/Object;
+
+.method private blacklist connectCameraServiceLocked()V
+    invoke-static {v0}, Landroid/hardware/ICameraService$Stub;->asInterface(Landroid/os/IBinder;)Landroid/hardware/ICameraService;
+    return-void
+.end method
+
+.method private blacklist extractCameraIdListLocked(II)[Ljava/lang/String;
+    .locals 9
+
+    :try_start_0
+    new-instance v0, Ljava/util/ArrayList;
+
+    invoke-direct {v0}, Ljava/util/ArrayList;-><init>()V
+
+    .line 2517
+    invoke-static {}, Landroid/hardware/Camera;->shouldExposeAuxCamera()Z
+
+    const/4 v1, 0x1
+
+    .line 2518
+    const/4 v2, 0x0
+
+    move v3, v2
+
+    :goto_0
+    iget-object v4, p0, Landroid/hardware/camera2/CameraManager$CameraManagerGlobal;->mDeviceStatus:Landroid/util/ArrayMap;
+
+    invoke-virtual {v4}, Landroid/util/ArrayMap;->size()I
+
+    move-result v4
+
+    if-ge v3, v4, :cond_4
+
+    .line 2519
+    const/4 v4, 0x2
+
+    if-nez v1, :cond_0
+
+    if-ne v3, v4, :cond_0
+
+    goto :goto_2
+
+    .line 2520
+    :cond_0
+    iget-object v5, p0, Landroid/hardware/camera2/CameraManager$CameraManagerGlobal;->mDeviceStatus:Landroid/util/ArrayMap;
+
+    invoke-virtual {v5, v3}, Landroid/util/ArrayMap;->valueAt(I)Ljava/lang/Object;
+
+    move-result-object v5
+
+    check-cast v5, Ljava/lang/Integer;
+
+    invoke-virtual {v5}, Ljava/lang/Integer;->intValue()I
+
+    move-result v5
+
+    iget-object v6, p0, Landroid/hardware/camera2/CameraManager$CameraManagerGlobal;->mDeviceStatus:Landroid/util/ArrayMap;
+
+    invoke-virtual {v6, v3}, Landroid/util/ArrayMap;->keyAt(I)Ljava/lang/Object;
+
+    move-result-object v6
+
+    check-cast v6, Landroid/hardware/camera2/CameraManager$CameraManagerGlobal$DeviceCameraInfo;
+
+    invoke-static {v6}, Landroid/hardware/camera2/CameraManager$CameraManagerGlobal$DeviceCameraInfo;->-$$Nest$fgetmCameraId(Landroid/hardware/camera2/CameraManager$CameraManagerGlobal$DeviceCameraInfo;)Ljava/lang/String;
+
+    move-result-object v7
+
+    const-string v8, "0"
+
+    invoke-virtual {v8, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v8
+
+    if-nez v8, :cond_1
+
+    const-string v8, "1"
+
+    invoke-virtual {v8, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v8
+
+    if-eqz v8, :cond_3
+
+    :cond_1
+    if-eqz v5, :cond_3
+
+    if-eq v5, v4, :cond_3
+
+    invoke-interface {v0, v7}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+
+    :cond_3
+    :goto_1
+    add-int/lit8 v3, v3, 0x1
+
+    goto :goto_0
+
+    :cond_4
+    :goto_2
+    new-array p1, v2, [Ljava/lang/String;
+
+    invoke-interface {v0, p1}, Ljava/util/List;->toArray([Ljava/lang/Object;)[Ljava/lang/Object;
+
+    move-result-object p1
+
+    check-cast p1, [Ljava/lang/String;
+    :try_end_0
+    .catch Ljava/lang/ArrayIndexOutOfBoundsException; {:try_start_0 .. :try_end_0} :catch_0
+
+    return-object p1
+
+    :catch_0
+    move-exception p1
+
+    throw p1
+.end method
+"""
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "smali_classes2/android/hardware/camera2/CameraManager$CameraManagerGlobal.smali"
+            p.parent.mkdir(parents=True)
+            p.write_text(smali, encoding="utf-8")
+            self.assertEqual(a15_cam.patch_camera_manager(td), "smali_classes2")
+            out = p.read_text(encoding="utf-8")
+            self.assertIn("OneOSCameraA15Bridge;->wrap(", out)
+            self.assertIn('const-string v3, "com.android.systemui"', out)
+            self.assertIn('const-string v2, "vendor.camera.aux.packagelist"', out)
+            self.assertIn("invoke-static {}, Landroid/hardware/Camera;->shouldExposeAuxCamera()Z\n\n    move-result v1", out)
+            self.assertIn("if-nez v1, :cond_1", out)
+            self.assertNotIn("if-ne v3, v4, :cond_0", out)
+            self.assertIn("const/4 v4, 0x2", out)
+            # Idempotent on second run.
+            self.assertIsNone(a15_cam.patch_camera_manager(td))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

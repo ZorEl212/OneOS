@@ -13,6 +13,23 @@ class SetupTest(unittest.TestCase):
    bb=stage/'busybox';bb.write_text('#!/bin/sh\n[ "$1" = mount ] && exit 0\nexit 1\n');bb.chmod(0o755)
    subprocess.run(['sh','-c',snippet],env={**os.environ,'STAGE':d,'ROOTFS':str(stage/'rootfs'),'BB':str(bb)},check=True)
    actual=stage/'rootfs/system/xbin/su';self.assertEqual(actual.read_bytes(),broker.read_bytes());self.assertTrue(actual.stat().st_mode & 0o111)
+ def test_unrooted_guest_does_not_stage_host_su_or_adb(self):
+  script=(ROOT/'switcher/assets/guest_prepare.sh').read_text()
+  self.assertIn('if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then',script)
+  self.assertIn('if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ] && [ -f /data/adb/ksud ]',script)
+  snippet=script.split('Setting up /system/xbin/su (KernelSU Bridge) ==="',1)[1].split('echo "=== 7.',1)[0]
+  with tempfile.TemporaryDirectory() as d:
+   stage=Path(d); (stage/'rootfs/system/xbin').mkdir(parents=True)
+   bb=stage/'busybox';bb.write_text('#!/bin/sh\necho "UNEXPECTED_BB $*" >&2\nexit 1\n');bb.chmod(0o755)
+   res=subprocess.run(['sh','-c',snippet],env={**os.environ,'STAGE':d,'ROOTFS':str(stage/'rootfs'),'BB':str(bb)},capture_output=True,text=True,check=True)
+   self.assertFalse((stage/'rootfs/system/xbin/su').exists())
+   self.assertIn('Guest root off: /system/xbin/su not staged',res.stdout)
+   # Opting into ONEOS_GUEST_KSU_MANAGER=1 preserves the legacy bridge path.
+   (stage/'data/oneos_ksu').mkdir(parents=True)
+   ksud=stage/'data/oneos_ksu/ksud.guest';ksud.write_bytes(b'legacy ksud fixture')
+   bb.write_text('#!/bin/sh\n[ "$1" = mount ] && exit 0\nexit 1\n')
+   subprocess.run(['sh','-c',snippet],env={**os.environ,'STAGE':d,'ROOTFS':str(stage/'rootfs'),'BB':str(bb),'ONEOS_GUEST_KSU_MANAGER':'1'},check=True)
+   self.assertEqual((stage/'rootfs/system/xbin/su').read_bytes(),ksud.read_bytes())
  def test_missing_xbin_is_added_only_to_enabled_guests_overlay(self):
   script=(ROOT/'switcher/assets/guest_prepare.sh').read_text()
   helper=script[script.index('guest_root_mountpoint() {'):script.index('if [ -d "$SAMCAM_SRC" ] && [ $SAMCAM_IMAGE = 0 ]; then')]
@@ -222,4 +239,32 @@ exit 1
     if out_file.exists() and out_file.read_text().strip(): break
     import time; time.sleep(0.05)
    self.assertEqual(f'{fw}|/host/framework.jar|--system-server-max-retry=3',out_file.read_text().strip())
+ def test_prepare_does_not_follow_rootfs_system_ext_symlink_onto_host_su(self):
+  script=(ROOT/'switcher/assets/guest_runtime.sh').read_text()
+  with tempfile.TemporaryDirectory() as d:
+   stage=Path(d)
+   host_se=stage/'host_system_ext'; (host_se/'bin').mkdir(parents=True)
+   (host_se/'bin/su').write_text('host-pathsu')
+   state=stage/'data/oneos_root'; state.mkdir(parents=True)
+   (state/'enabled').write_text('')
+   (stage/'guest_root').write_text('#!/bin/sh\nexit 0\n'); (stage/'guest_root').chmod(0o755)
+   for f in ['guest_zygiskd','guest_zygisk_ptrace','guest_zygisk.so','guest_vector.bundle','guest_runtime.sh']:
+    (stage/f).write_text('stub')
+   (stage/'rootfs/system/xbin').mkdir(parents=True)
+   (stage/'rootfs/system/xbin/su').write_text('xbin-su')
+   (stage/'rootfs/system/system_ext/bin').mkdir(parents=True)
+   (stage/'rootfs/system_ext').symlink_to(host_se)
+   (stage/'rootfs/data/adb').mkdir(parents=True)
+   mount_log=stage/'mounts.log'
+   busy=stage/'busybox'
+   busy.write_text(f'#!/bin/sh\ncase "$1" in\n  mount) shift; printf "%s\\n" "$*" >> "{mount_log}"; exit 0;;\n  awk) exit 1;;\n  stat) shift; exec stat "$@";;\n  find) shift; exec find "$@";;\n  chmod) shift; exec chmod "$@";;\n  chown) exit 0;;\n  cmp) shift; exec cmp "$@";;\nesac\nexit 0\n')
+   busy.chmod(0o755)
+   patched=script.replace('/data/adb/ksu/bin/busybox',str(busy)).replace('/system/bin/sh','/bin/sh')
+   prep=patched[patched.index('\nprepare)'):patched.index('\nrestore-props)')]
+   runner=f'set -eu\nS="{stage}"\nR="{stage}/rootfs"\nSTATE="{state}"\ngetprop() {{ echo arm64-v8a; }}\ncase "$1" in\n{prep}\nesac\n'
+   res=subprocess.run(['sh','-c',runner,'test','prepare'],capture_output=True,text=True)
+   self.assertEqual(0,res.returncode,res.stderr)
+   mounts=mount_log.read_text()
+   self.assertIn(f'{stage}/rootfs/system/xbin/su',mounts)
+   self.assertNotIn('system_ext/bin/su',mounts)
 if __name__=='__main__': unittest.main()

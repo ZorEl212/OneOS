@@ -10217,10 +10217,11 @@ mount | grep -q "$ROOTFS/data " || $BB mount --bind "$STAGE/data" "$ROOTFS/data"
 # etc.: One UI's live /data/apex (its decompressed APEXes) showed up inside the
 # stage tree, and One UI's APEXes read back with I/O errors afterwards.
 $BB mount --make-private "$ROOTFS/data"
-# When isolated guest root is enabled, never expose host /data/adb under the
-# guest rootfs: guest_runtime.sh runs /data/adb inside a private root-daemon
-# mount namespace so host and guest adb mounts stay absent from app mountinfo.
-if [ ! -f "$STAGE/data/oneos_root/enabled" ]; then
+# Expose host /data/adb under the guest rootfs only when the legacy host
+# KernelSU bridge is explicitly opted in (ONEOS_GUEST_KSU_MANAGER=1) with
+# isolated guest root disabled. When guest root is off (default) or isolated
+# guest root is enabled, leave host /data/adb out of the guest mount table.
+if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; then
     mount | grep -q "$ROOTFS/data/adb " || $BB mount --bind /data/adb "$ROOTFS/data/adb"
 fi
 mount | grep -q "$ROOTFS/data/apex " || $BB mount --bind /data/apex "$ROOTFS/data/apex"
@@ -10233,7 +10234,7 @@ mount | grep -q "$ROOTFS/data/apex " || $BB mount --bind /data/apex "$ROOTFS/dat
 # still be read-write. ONEOS_GUEST_DATA_ADB_RW=1 / ONEOS_GUEST_DATA_APEX_RW=1
 # keep a bind writable (not with ONEOS_APP).
 for d in adb apex; do
-    [ "$d" = adb ] && [ -f "$STAGE/data/oneos_root/enabled" ] && continue
+    [ "$d" = adb ] && { [ -f "$STAGE/data/oneos_root/enabled" ] || [ "${ONEOS_GUEST_KSU_MANAGER:-0}" != 1 ]; } && continue
     case "$d" in
         adb) knob=ONEOS_GUEST_DATA_ADB_RW; keep=${ONEOS_GUEST_DATA_ADB_RW:-0} ;;
         *) knob=ONEOS_GUEST_DATA_APEX_RW; keep=${ONEOS_GUEST_DATA_APEX_RW:-0} ;;
@@ -10286,7 +10287,7 @@ fi
 # Every mount here is under the guest's private tree and made private itself;
 # init's mount table is checked afterwards, and all of it undone if anything
 # reached One UI's /data/adb.
-if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ -f /data/adb/ksud ] && [ "${ONEOS_GUEST_KSUD_WRAP:-1}" = 1 ]; then
+if [ ! -f "$STAGE/data/oneos_root/enabled" ] && [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ] && [ -f /data/adb/ksud ] && [ "${ONEOS_GUEST_KSUD_WRAP:-1}" = 1 ]; then
     KW="$STAGE/data/oneos_ksu"
     GA="$ROOTFS/data/adb"
     mkdir -p "$KW/modules" "$KW/modules_update" && chmod 755 "$KW" && chmod 755 "$KW/modules" "$KW/modules_update"
@@ -10917,7 +10918,7 @@ $BB chown 0:0 "$STAGE/data/local/tmp/app_storage_loop.sh" 2>/dev/null || true
 chmod 0700 "$STAGE/data/local/tmp/app_storage_loop.sh" 2>/dev/null || true
 
 echo "=== 6. $(date +%T) Setting up /system/xbin/su (KernelSU Bridge) ==="
-if [ -d "$ROOTFS/system/xbin" ]; then
+if [ -d "$ROOTFS/system/xbin" ] && { [ -f "$STAGE/data/oneos_root/enabled" ] || [ "${ONEOS_GUEST_KSU_MANAGER:-0}" = 1 ]; }; then
     if ! mount | grep -q "$ROOTFS/system/xbin "; then
         if [ -f "$STAGE/data/oneos_root/enabled" ]; then
             $BB mount -t tmpfs tmpfs "$ROOTFS/system/xbin" || exit 3
@@ -10942,6 +10943,43 @@ if [ -d "$ROOTFS/system/xbin" ]; then
         else
             [ -f "$SU_SRC" ] && cp "$SU_SRC" "$ROOTFS/system/xbin/su" && chmod 755 "$ROOTFS/system/xbin/su"
         fi
+    fi
+elif [ -d "$ROOTFS/system/xbin" ]; then
+    # Clean unrooted guest: do not expose host ksud at /system/xbin/su; if a
+    # userdebug image ships its own /system/xbin/su, replace /system/xbin with
+    # a disk-backed read-only bind omitting su.
+    if [ -e "$ROOTFS/system/xbin/su" ] || [ -L "$ROOTFS/system/xbin/su" ]; then
+        _xb_o="$STAGE/guest_xbin_orig"
+        _xb_f="$STAGE/guest_xbin_clean"
+        $BB umount -l "$_xb_o" 2>/dev/null || true
+        $BB umount -l "$_xb_f" 2>/dev/null || true
+        rm -rf "$_xb_f" && mkdir -p "$_xb_o" "$_xb_f"
+        if $BB mount --rbind "$ROOTFS/system/xbin" "$_xb_o" &&
+           $BB mount --make-rprivate "$_xb_o"; then
+            _xb_c=$(ls -Zd "$ROOTFS/system/xbin" 2>/dev/null | awk '{print $1}')
+            for _xe in "$_xb_o"/* "$_xb_o"/.[!.]*; do
+                [ -e "$_xe" ] || [ -L "$_xe" ] || continue
+                _xn=${_xe##*/}
+                [ "$_xn" = su ] && continue
+                if [ -L "$_xe" ]; then cp -P "$_xe" "$_xb_f/$_xn"
+                elif [ -d "$_xe" ]; then mkdir -p "$_xb_f/$_xn"
+                else : > "$_xb_f/$_xn"; fi
+            done
+            chmod 755 "$_xb_f"
+            case "$_xb_c" in u:object_r:*) $BB chcon "$_xb_c" "$_xb_f" 2>/dev/null ;; esac
+            if $BB mount --bind "$_xb_f" "$ROOTFS/system/xbin"; then
+                for _xe in "$_xb_o"/* "$_xb_o"/.[!.]*; do
+                    [ -e "$_xe" ] && [ ! -L "$_xe" ] || continue
+                    _xn=${_xe##*/}
+                    [ "$_xn" = su ] && continue
+                    $BB mount --rbind "$_xe" "$ROOTFS/system/xbin/$_xn" 2>/dev/null || true
+                done
+                $BB mount -o remount,bind,ro "$ROOTFS/system/xbin" 2>/dev/null || true
+                echo "Guest root off: hid image /system/xbin/su via read-only bind"
+            fi
+        fi
+    else
+        echo "Guest root off: /system/xbin/su not staged"
     fi
 elif [ -f "$STAGE/data/oneos_root/enabled" ] && [ -d "$GUEST_SYSTEM_EXT/bin" ]; then
     # User builds without /system/xbin: stage guest su inside system_ext/bin via

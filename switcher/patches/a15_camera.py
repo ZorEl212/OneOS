@@ -67,17 +67,118 @@ def install_bridge_smali(root):
     return target_dex
 
 
+def _patch_camera_manager_aux_allowlist(txt):
+    """On One UI 7 (where OneOSApertureAux filters Samsung vendor IDs and guest_props.sh
+    explicitly allowlists org.lineageos.aperture via vendor.camera.aux.packagelist),
+    honor Camera.shouldExposeAuxCamera() for explicitly allowlisted camera apps while
+    keeping com.android.systemui and all non-allowlisted callers restricted to IDs 0 and 1.
+    """
+    m = re.search(
+        r"^\.method private (?:blacklist )?extractCameraIdListLocked\(II\)\[Ljava/lang/String;\n"
+        r".*?^\.end method$",
+        txt,
+        re.M | re.S,
+    )
+    if not m:
+        return txt, False
+    body = m.group(0)
+    if ":oneos_aux_policy_done" in body or "vendor.camera.aux.packagelist" in body:
+        return txt, False
+
+    gap = r"(?:\s*\n(?:\s*(?:\.line\s+\d+|#[^\n]*)\s*\n)*\s*)"
+    m_pol = re.search(
+        rf"(^[ \t]*invoke-static \{{\}}, Landroid/hardware/Camera;->shouldExposeAuxCamera\(\)Z{gap})"
+        rf"const/4 (v\d+), 0x1({gap}"
+        rf"const/4 (v\d+), 0x0{gap}"
+        rf"move (v\d+), \4\b)",
+        body,
+        re.M,
+    )
+    if not m_pol:
+        return txt, False
+
+    r_pol, r_tmp1, r_tmp2 = m_pol.group(2), m_pol.group(4), m_pol.group(5)
+    if len({r_pol, r_tmp1, r_tmp2}) != 3:
+        return txt, False
+
+    m_brk = re.search(
+        rf"([ \t]*const/4 (v\d+), 0x2\s*\n)"
+        rf"(?:[ \t]*\.line\s+\d+\s*\n|\s*\n)*"
+        rf"[ \t]*if-nez {re.escape(r_pol)}, :(cond_\d+){gap}"
+        rf"if-ne {re.escape(r_tmp2)}, \2, :\3{gap}"
+        rf"goto :goto_\d+",
+        body,
+    )
+    if not m_brk:
+        return txt, False
+
+    m_filt = re.search(
+        rf"([ \t]*invoke-static \{{v\d+\}}, Landroid/hardware/camera2/CameraManager\$CameraManagerGlobal\$DeviceCameraInfo;->-\$\$Nest\$fgetmCameraId\(Landroid/hardware/camera2/CameraManager\$CameraManagerGlobal\$DeviceCameraInfo;\)Ljava/lang/String;{gap}"
+        rf"move-result-object (v\d+){gap}"
+        rf"const-string (v\d+), \"0\"{gap}"
+        rf"invoke-virtual \{{\3, \2\}}, Ljava/lang/String;->equals\(Ljava/lang/Object;\)Z{gap}"
+        rf"move-result \3{gap}"
+        rf"if-nez \3, :(\w+){gap}"
+        rf"const-string \3, \"1\")",
+        body,
+    )
+    if not m_filt:
+        return txt, False
+
+    allow_label = m_filt.group(4)
+
+    # 1. Insert policy bypass right before the "0"/"1" ID filter (highest offset first).
+    body = (
+        body[:m_filt.start()]
+        + f"    if-nez {r_pol}, :{allow_label}\n\n"
+        + body[m_filt.start():]
+    )
+    # 2. Remove the dead index-2 break while keeping `const/4 <v4>, 0x2` for status checks.
+    body = body[:m_brk.start()] + m_brk.group(1) + body[m_brk.end():]
+    # 3. Compute safe exposeAux into r_pol: requires non-null pkg != com.android.systemui,
+    #    non-empty vendor.camera.aux.packagelist, and Camera.shouldExposeAuxCamera() == true.
+    policy_block = (
+        f"    const/4 {r_pol}, 0x0\n\n"
+        f"    invoke-static {{}}, Landroid/app/ActivityThread;->currentOpPackageName()Ljava/lang/String;\n\n"
+        f"    move-result-object {r_tmp1}\n\n"
+        f"    if-eqz {r_tmp1}, :oneos_aux_policy_done\n\n"
+        f"    const-string {r_tmp2}, \"com.android.systemui\"\n\n"
+        f"    invoke-virtual {{{r_tmp2}, {r_tmp1}}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n\n"
+        f"    move-result {r_tmp1}\n\n"
+        f"    if-nez {r_tmp1}, :oneos_aux_policy_done\n\n"
+        f"    const-string {r_tmp1}, \"vendor.camera.aux.packagelist\"\n\n"
+        f"    const-string {r_tmp2}, \"\"\n\n"
+        f"    invoke-static {{{r_tmp1}, {r_tmp2}}}, Landroid/os/SystemProperties;->get(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;\n\n"
+        f"    move-result-object {r_tmp1}\n\n"
+        f"    invoke-virtual {{{r_tmp1}}}, Ljava/lang/String;->isEmpty()Z\n\n"
+        f"    move-result {r_tmp1}\n\n"
+        f"    if-nez {r_tmp1}, :oneos_aux_policy_done\n\n"
+        f"    invoke-static {{}}, Landroid/hardware/Camera;->shouldExposeAuxCamera()Z\n\n"
+        f"    move-result {r_pol}\n\n"
+        f"    :oneos_aux_policy_done"
+    )
+    body = body[:m_pol.start()] + policy_block + m_pol.group(3) + body[m_pol.end():]
+    return txt[:m.start()] + body + txt[m.end():], True
+
+
 def patch_camera_manager(root):
     path = find_smali(root, "android/hardware/camera2/CameraManager$CameraManagerGlobal.smali")
     txt = open(path, encoding="utf-8").read()
-    if f"{BRIDGE_DESC}->wrap(Landroid/os/IBinder;)Landroid/hardware/ICameraService;" in txt:
+    changed = False
+    if f"{BRIDGE_DESC}->wrap(Landroid/os/IBinder;)Landroid/hardware/ICameraService;" not in txt:
+        old = "Landroid/hardware/ICameraService$Stub;->asInterface(Landroid/os/IBinder;)Landroid/hardware/ICameraService;"
+        new = f"{BRIDGE_DESC}->wrap(Landroid/os/IBinder;)Landroid/hardware/ICameraService;"
+        if old not in txt:
+            sys.exit("a15_camera: ICameraService$Stub;->asInterface not found in CameraManagerGlobal")
+        txt = txt.replace(old, new, 1)
+        changed = True
+    txt, aux_changed = _patch_camera_manager_aux_allowlist(txt)
+    if aux_changed:
+        changed = True
+    if not changed:
         return None
-    old = "Landroid/hardware/ICameraService$Stub;->asInterface(Landroid/os/IBinder;)Landroid/hardware/ICameraService;"
-    new = f"{BRIDGE_DESC}->wrap(Landroid/os/IBinder;)Landroid/hardware/ICameraService;"
-    if old not in txt:
-        sys.exit("a15_camera: ICameraService$Stub;->asInterface not found in CameraManagerGlobal")
-    txt = txt.replace(old, new, 1)
-    open(path, "w", encoding="utf-8").write(txt)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(txt)
     return dex_dir(root, path)
 
 
