@@ -79,14 +79,14 @@ class ModuleWebActivity : AppCompatActivity() {
     private fun local(uri:android.net.Uri)=uri.scheme=="https" && uri.host==origin && uri.port in listOf(-1,443)
     private fun failure()=WebResourceResponse("text/plain","UTF-8",403,"Forbidden",emptyMap(),ByteArrayInputStream("Module resource unavailable".toByteArray()))
     private fun process(script:String):Process {
-        check(java.io.File("/data/adb/oneos/run/su.sock").exists()) { "Guest runtime unavailable" }
-        return ProcessBuilder("/system/xbin/su","-c",script).start().also { jobs.add(it) }
+        check(GuestRuntime.isSocketActive()) { "Guest runtime unavailable" }
+        return ProcessBuilder(GuestRuntime.suPath(),"-c",script).start().also { jobs.add(it) }
     }
     private fun script(cmd:String,options:String?):String {
         val opts=if(options.isNullOrBlank())JSONObject()else JSONObject(options)
         val cwd=opts.optString("cwd").ifBlank { "/data/adb/modules/$module" }
         val env=opts.optJSONObject("env")
-        val exports=StringBuilder("export ASH_STANDALONE=1 PATH=/system/bin:/system/xbin:/data/adb/ksu/bin; ")
+        val exports=StringBuilder("export ASH_STANDALONE=1 PATH=/system_ext/bin:/system/bin:/system/xbin:/data/adb/ksu/bin; ")
         env?.keys()?.forEach { key -> require(key.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")));exports.append("export $key=${GuestRuntime.quote(env.getString(key))}; ") }
         return "cd ${GuestRuntime.quote(cwd)} || exit 1; $exports /data/oneos_bin/busybox timeout 120 /data/oneos_bin/busybox sh -c ${GuestRuntime.quote(cmd)}"
     }

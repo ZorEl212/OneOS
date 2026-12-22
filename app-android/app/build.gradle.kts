@@ -169,6 +169,7 @@ val sessionScripts: Map<String, File> = linkedMapOf(
     "guest_zygiskd" to File(repoRoot, "switcher/assets/guest_zygiskd"),
     "guest_zygisk_ptrace" to File(repoRoot, "switcher/assets/guest_zygisk_ptrace"),
     "guest_zygisk.so" to File(repoRoot, "switcher/assets/guest_zygisk.so"),
+    "guest_su_isolate.so" to File(repoRoot, "switcher/assets/guest_su_isolate.so"),
     "guest_vector.bundle" to File(repoRoot, "switcher/assets/guest_vector.bundle"),
     "guest_manager.apk" to File(repoRoot, "switcher/assets/guest_manager.apk"),
     "oneos_switch.sh" to File(repoRoot, "switcher/assets/oneos_switch.sh"),
