@@ -127,7 +127,7 @@ class ExperimentalA17OnA16Test {
             mounts = emptyList(),
             activeBridges = emptyList(),
             sessionActive = false,
-            marker = StageMarker(4, Profiles.ID_O1Q, Images.ID_LINEAGE_O1Q, PackageSets.ID_LINEAGE_O1Q_A15, 1L),
+            marker = StageMarker(4, Profiles.ID_O1Q, Images.ID_LINEAGE, PackageSets.ID_LINEAGE_A15, 1L),
             filesVerified = true,
         )
         val sw = SwitchGates.evaluate(

@@ -6306,16 +6306,16 @@
       "disabledReason": null,
       "systems": [
         {
-          "image": "lineage24-o1q",
-          "label": "LineageOS 24 GMS, Galaxy S21 build",
-          "set": "lineage-o1q-a15",
-          "tested": true
+          "image": "lineage24-infiniti",
+          "label": "LineageOS 24, OnePlus 15 build",
+          "set": "lineage-a15",
+          "tested": false
         },
         {
           "image": "axion29-o1q",
           "label": "AxionOS 2.9 Pico GMS, Galaxy S21 build",
           "set": "axion-o1q-a15",
-          "tested": false
+          "tested": true
         }
       ]
     }

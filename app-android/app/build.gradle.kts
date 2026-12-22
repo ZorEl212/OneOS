@@ -92,7 +92,7 @@ val packageSets: Map<String, Pair<File, List<String>>> = linkedMapOf(
     // payload (One UI's Google apps are laid over the guest at session time). Tethering never mounts; its source-built
     // cellbroadcast module is left out like Infinity-X's.
     "lineage" to (File(repoRoot, "out/overlays_lineage_r23") to listOf("tethering_payload.img", "cellbroadcast_payload.img")),
-    "lineage-o1q-a15" to (File(repoRoot, "out/overlays_lineage_o1q_a15") to listOf("tethering_payload.img", "cellbroadcast_payload.img")),
+    "lineage-a15" to (File(repoRoot, "out/overlays_lineage_a15") to listOf("tethering_payload.img", "cellbroadcast_payload.img")),
     "axion-o1q-a15" to (File(repoRoot, "out/overlays_axion29_o1q_a15") to listOf("tethering_payload.img", "cellbroadcast_payload.img")),
     // One UI 9.5 (0.5.22, untested): the Galaxy S26 Ultra build, on the phones on One UI 9. Tethering never mounts.
     "oneui95" to (File(repoRoot, "out/overlays_oneui95_r18") to listOf("tethering_payload.img")),

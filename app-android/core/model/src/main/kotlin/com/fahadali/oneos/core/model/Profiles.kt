@@ -1350,8 +1350,8 @@ object Profiles {
         socModel = "SM8350",
         form = FormFactor.BAR,
         choices = listOf(
-            ImageChoice(Images.ID_LINEAGE_O1Q, PackageSets.ID_LINEAGE_O1Q_A15, tested = true),
-            ImageChoice(Images.ID_AXION_O1Q, PackageSets.ID_AXION_O1Q_A15, tested = false),
+            ImageChoice(Images.ID_LINEAGE, PackageSets.ID_LINEAGE_A15, tested = false),
+            ImageChoice(Images.ID_AXION_O1Q, PackageSets.ID_AXION_O1Q_A15, tested = true),
         ),
     )
 

@@ -856,6 +856,8 @@ class ProfilesTest {
                 assertEquals(p.id, ids.indexOf(Images.ID_INFINITYX) + 1, ids.indexOf(Images.ID_LINEAGE))
                 // 0.5.15: tested by the team on the Z Fold8 Ultra (the owner's runs).
                 assertEquals(p.id, ImageChoice(Images.ID_LINEAGE, PackageSets.ID_LINEAGE, tested = p.id == Profiles.ID_F8U), p.choice(Images.ID_LINEAGE))
+            } else if (p.id == Profiles.ID_O1Q) {
+                assertEquals(p.id, ImageChoice(Images.ID_LINEAGE, PackageSets.ID_LINEAGE_A15, tested = false), p.choice(Images.ID_LINEAGE))
             } else {
                 assertNull(p.id, p.choice(Images.ID_LINEAGE))
             }

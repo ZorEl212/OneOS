@@ -74,7 +74,7 @@ object Experimental {
      */
     fun a17OnA16Pair(hostSdk: Int, image: ImageRef?, on: Boolean = a17OnA16, setId: String? = null): Boolean =
         (hostSdk == A15_HOST_SDK && image != null &&
-            ((image.id == Images.ID_LINEAGE_O1Q && setId == PackageSets.ID_LINEAGE_O1Q_A15) ||
+            ((image.id == Images.ID_LINEAGE && setId == PackageSets.ID_LINEAGE_A15) ||
                 (image.id == Images.ID_AXION_O1Q && setId == PackageSets.ID_AXION_O1Q_A15))) ||
         (on && hostSdk == A16_HOST_SDK && image != null && image.sdk == A17_IMAGE_SDK &&
             (image.id == Images.ID_ONEUI95 || (image.id == Images.ID_FIND_X9U_IN_1105 && setId == PackageSets.ID_X9U_IN_1105_A16) ||

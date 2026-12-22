@@ -40,7 +40,7 @@ class CompatEvaluatorTest {
             // 0.5.51: the au S25 (SCG31) takes the S25's list.
             "ColorOS 17 · global build, November update on the Galaxy S25 (au); Infinity-X 4.1 on the Galaxy S25 (au); HyperOS 4 on the Galaxy S25 (au); One UI 9.5 on the Galaxy S25 (au); " +
             // 0.5.77: the docomo S23 (SC-51D) takes the S23's list.
-            "ColorOS 17 · global build, November update on the Galaxy S23 (docomo); HyperOS 4 on the Galaxy S23 (docomo); One UI 9.5 on the Galaxy S23 (docomo); LineageOS 24 · Galaxy S21 GMS on the Galaxy S21 (Snapdragon).",
+            "ColorOS 17 · global build, November update on the Galaxy S23 (docomo); HyperOS 4 on the Galaxy S23 (docomo); One UI 9.5 on the Galaxy S23 (docomo); AxionOS 2.9 · Galaxy S21 Pico GMS on the Galaxy S21 (Snapdragon).",
             CompatEvaluator.TESTED_SCOPE,
         )
         assertEquals(Level.OK, r.level("soc-snapdragon"))

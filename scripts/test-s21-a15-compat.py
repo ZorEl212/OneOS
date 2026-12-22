@@ -364,6 +364,12 @@ class Kernel54AndA17SwitchHooksTest(unittest.TestCase):
         self.assertIn('$BB mount --bind "$STAGE/libo_arm64.so" "$SEXT_L64/libo.so"', gp)
         self.assertIn('$BB mount -o remount,bind,ro "$SEXT_L64/libo.so"', gp)
         self.assertNotIn('cp "$STAGE/libo_arm64.so" "$L64_T/libo.so"', gp)
+        self.assertGreater(
+            gp.index('farm_dir "$SEXT_L64" "$STAGE/ap3a_sext_lib64" libo.so'),
+            gp.index('system_ext without overlayfs:'),
+            "AP3A libo.so bind must run after system_ext without overlayfs so top-level rebind cannot drop it",
+        )
+        self.assertIn('{ [ $NT_A16 = 1 ] || [ "$OVL_RW_OK" = 0 ]; } && [ $SEC_IMS = 1 ]', gp)
 
     def test_guest_cgroups_setup_and_return_restore(self):
         gp = Path(ASSETS, "guest_prepare.sh").read_text("utf-8")

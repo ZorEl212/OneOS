@@ -138,7 +138,6 @@ object Images {
     const val ID_ORIGINOS7 = "originos7-pd2609ma"
     /** Starts with "lineage": switcher/assets/boot_status.sh names the boot splash from it. */
     const val ID_LINEAGE = "lineage24-infiniti"
-    const val ID_LINEAGE_O1Q = "lineage24-o1q"
     const val ID_AXION_O1Q = "axion29-o1q"
     /** Starts with "oneui": switcher/assets/boot_status.sh names the boot splash from it. */
     const val ID_ONEUI95 = "oneui95-s948b"
@@ -807,31 +806,6 @@ object Images {
         family = SystemFamily.PIXEL,
     )
 
-    /** Galaxy S21 (o1q) source-built LineageOS 24.0 GMS (Android 17, CP2A.260605.016, MindTheGapps baked in). */
-    val LINEAGE24_O1Q = ImageRef(
-        id = ID_LINEAGE_O1Q,
-        label = "LineageOS 24 GMS, Galaxy S21 build",
-        shortName = "LineageOS 24 GMS",
-        name = "LineageOS 24",
-        variant = "Galaxy S21 GMS",
-        blurb = "LineageOS 24 (Android 17) built for Galaxy S21 with native MindTheGapps and S21 display/camera/biometrics overlays.",
-        downloadUrl = SHARED_FOLDER_URL,
-        sdk = 37,
-        buildId = "CP2A.260605.016",
-        gzName = "los24_gms_user_system.raw.gz",
-        gzBytes = 1_529_423_486L,
-        gzSha256 = "e25b7b2f580898a27eb956e3cf6a8fbb9c21f5a8e429d21b1e337f4d232d6943",
-        rawBytes = 3_182_182_400L,
-        rawSha256 = "69bd4020026e3a2986d0f54d6359224916bfdc2aa7df1ca31cd3a74697eb6902",
-        testedOn = "Galaxy S21 (Snapdragon)",
-        cpuRequired = emptyList(),
-        cpuUsedByApps = emptyList(),
-        googleServices = true,
-        // MindTheGapps PrebuiltGmsCore is baked directly into /system/product/priv-app (no gmssystem_payload.img).
-        presentsGms = false,
-        family = SystemFamily.LINEAGE,
-    )
-
     /** Galaxy S21 (o1q) source-built AxionOS 2.9 Pico GMS (Android 16 QPR2, BP4A.251205.006, signed release-keys). */
     val AXION29_O1Q = ImageRef(
         id = ID_AXION_O1Q,
@@ -848,7 +822,7 @@ object Images {
         gzSha256 = "323ccc4a65875417db0b1c1959d31a9e9f9abfb2898c522b0f905059e2b562b4",
         rawBytes = 3_588_018_176L,
         rawSha256 = "2de4649f0cb58cdd42fe3e3076ce38c28e144b6b2074eb03f0f697f2a837a7e5",
-        testedOn = null,
+        testedOn = "Galaxy S21 (Snapdragon)",
         cpuRequired = emptyList(),
         cpuUsedByApps = emptyList(),
         googleServices = true,
@@ -856,7 +830,7 @@ object Images {
         family = SystemFamily.PIXELOS,
     )
 
-    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, HYPEROS_HONGKONG, NOTHING_METROID, NOTHING_ASTEROIDS, OXYGEN16, OXYGEN17_PAD, ORIGINOS7, LINEAGE24, LINEAGE24_O1Q, AXION29_O1Q, ONEUI95, PIXELOS_ONYX, EVOX_GARNET, ANDROID18_GSI, PIXEL18_PANTHER)
+    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, HYPEROS_HONGKONG, NOTHING_METROID, NOTHING_ASTEROIDS, OXYGEN16, OXYGEN17_PAD, ORIGINOS7, LINEAGE24, AXION29_O1Q, ONEUI95, PIXELOS_ONYX, EVOX_GARNET, ANDROID18_GSI, PIXEL18_PANTHER)
 
     fun byId(id: String, images: List<ImageRef> = ALL): ImageRef? = images.firstOrNull { it.id == id }
 

@@ -934,7 +934,7 @@ sec_ims_farm_bind() {
         done
         if [ $secims_farm_ok = 1 ] && sec_ims_bind; then
             for _sd in priv-app framework lib64 etc etc/permissions; do
-                [ -d "$GUEST_SYSTEM_EXT/$_sd" ] && $BB mount -o remount,ro "$GUEST_SYSTEM_EXT/$_sd" 2>/dev/null || true
+                [ -d "$GUEST_SYSTEM_EXT/$_sd" ] && $BB mount -o remount,bind,ro "$GUEST_SYSTEM_EXT/$_sd" 2>/dev/null || true
             done
             SECIMS_BOUND=1
         else
@@ -1878,49 +1878,6 @@ if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; t
         fi
     fi
 fi
-# Native IServiceManager AP3A translator (libbinder{64,32}_ap3a.so + libo.so) for running
-# unmodified prebuilt Android 15 QPR1+/16/17 AOSP or OEM GSIs on One UI 7 (SDK 35 AP3A) hosts.
-# libo.so is disk-backed (bound directly from $STAGE, read-only) via farm_dir so neither libo.so
-# nor existing system_ext libraries live on tmpfs (0 Shared_Dirty exec pages, minimal RAM).
-if [ -f "$STAGE/libbinder64_ap3a.so" ] && [ -f "$STAGE/libo_arm64.so" ] && [ -f "$ROOTFS/system/lib64/libbinder.so" ]; then
-    SEXT_L64="$ROOTFS/system/system_ext/lib64"
-    [ -d "$SEXT_L64" ] || SEXT_L64="$ROOTFS/system_ext/lib64"
-    if [ -d "$SEXT_L64" ]; then
-        chown 0:0 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
-        chmod 644 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
-        $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
-        if farm_dir "$SEXT_L64" "$STAGE/ap3a_sext_lib64" libo.so &&
-           $BB mount --bind "$STAGE/libo_arm64.so" "$SEXT_L64/libo.so" &&
-           $BB mount --bind "$STAGE/libbinder64_ap3a.so" "$ROOTFS/system/lib64/libbinder.so"; then
-            $BB mount -o remount,bind,ro "$SEXT_L64" 2>/dev/null || true
-            $BB mount -o remount,bind,ro "$SEXT_L64/libo.so" 2>/dev/null || true
-            $BB mount -o remount,bind,ro "$ROOTFS/system/lib64/libbinder.so" 2>/dev/null || true
-            echo "AP3A ServiceManager bridge: bound disk-backed ro 64-bit libbinder.so + libo.so in $SEXT_L64"
-        else
-            unfarm_dir "$SEXT_L64" "$STAGE/ap3a_sext_lib64"
-            echo "!!! AP3A ServiceManager bridge: 64-bit bind failed"
-        fi
-    fi
-    if [ -f "$STAGE/libbinder32_ap3a.so" ] && [ -f "$STAGE/libo_arm32.so" ] && [ -f "$ROOTFS/system/lib/libbinder.so" ]; then
-        SEXT_L32="$ROOTFS/system/system_ext/lib"
-        [ -d "$SEXT_L32" ] || SEXT_L32="$ROOTFS/system_ext/lib"
-        if [ -d "$SEXT_L32" ]; then
-            chown 0:0 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
-            chmod 644 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
-            $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
-            if farm_dir "$SEXT_L32" "$STAGE/ap3a_sext_lib32" libo.so &&
-               $BB mount --bind "$STAGE/libo_arm32.so" "$SEXT_L32/libo.so" &&
-               $BB mount --bind "$STAGE/libbinder32_ap3a.so" "$ROOTFS/system/lib/libbinder.so"; then
-                $BB mount -o remount,bind,ro "$SEXT_L32" 2>/dev/null || true
-                $BB mount -o remount,bind,ro "$SEXT_L32/libo.so" 2>/dev/null || true
-                $BB mount -o remount,bind,ro "$ROOTFS/system/lib/libbinder.so" 2>/dev/null || true
-                echo "AP3A ServiceManager bridge: bound disk-backed ro 32-bit libbinder.so + libo.so in $SEXT_L32"
-            else
-                unfarm_dir "$SEXT_L32" "$STAGE/ap3a_sext_lib32"
-            fi
-        fi
-    fi
-fi
 if [ "$NEED_VK" = 1 ] || [ "$NEED_SB" = 1 ]; then
     VKO="$STAGE/vk_lib64_ov"
     if [ ! -L "$VKO" ]; then
@@ -2327,8 +2284,8 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
                         echo "Samsung IMS in the guest: off (bind-mount onto the read-only $GUEST_SYSTEM_EXT failed)"
                     fi
                 fi
-            elif [ $SEC_IMS = 1 ] && [ $NT_A16 = 1 ]; then
-                # Nothing OS 5 on One UI 8 (pull request #416): bound copies without overlayfs below instead.
+            elif [ $SEC_IMS = 1 ] && { [ $NT_A16 = 1 ] || [ "$OVL_RW_OK" = 0 ]; }; then
+                # Nothing OS 5 on One UI 8 (pull request #416) and kernel 5.4 hosts: bound copies without overlayfs below instead.
                 echo "Samsung IMS in the guest: overlay on $GUEST_SYSTEM_EXT refused (bound copies without overlayfs next)"
             elif [ $SEC_IMS = 1 ] && [ -d "$GUEST_SYSTEM_EXT/apex" ]; then
                 # 0.5.66 (S23 FE ColorOS 17 R2619, Australia: LTE only, no 3G): both overlay forms refused and
@@ -2420,7 +2377,7 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
                         echo "!!! HIDL: could not add hwservicemanager to a bound copy of system_ext/bin"
                     fi
                 fi
-                if [ $NT_A16 = 1 ] && [ $SEC_IMS = 1 ] && [ $SECIMS_BOUND = 0 ]; then
+                if { [ $NT_A16 = 1 ] || [ "$OVL_RW_OK" = 0 ]; } && [ $SEC_IMS = 1 ] && [ $SECIMS_BOUND = 0 ]; then
                     sec_ims_farm_bind
                 fi
                 # 0.5.51: Samsung Camera's system_ext entries (priv-app/SamsungCamera, its jars and permission
@@ -2481,6 +2438,50 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
             echo "Bound host /system_ext/apex -> $GUEST_SYSTEM_EXT/apex"
         else
             echo "!!! WARNING: no $GUEST_SYSTEM_EXT/apex mount point; PackageManagerService will fail on host system_ext apexes"
+        fi
+    fi
+fi
+# Native IServiceManager AP3A translator (libbinder{64,32}_ap3a.so + libo.so) for running
+# unmodified prebuilt Android 15 QPR1+/16/17 AOSP or OEM GSIs on One UI 7 (SDK 35 AP3A) hosts.
+# Placed after the system_ext overlay/no-overlayfs and sec_ims_farm_bind steps so replacing
+# system_ext's top level (for images without system_ext/apex, e.g. LineageOS 24) cannot drop
+# the libo.so bind mount; farm_dir uses --rbind so existing secims lib64 binds are preserved.
+if [ -f "$STAGE/libbinder64_ap3a.so" ] && [ -f "$STAGE/libo_arm64.so" ] && [ -f "$ROOTFS/system/lib64/libbinder.so" ]; then
+    SEXT_L64="$ROOTFS/system/system_ext/lib64"
+    [ -d "$SEXT_L64" ] || SEXT_L64="$ROOTFS/system_ext/lib64"
+    if [ -d "$SEXT_L64" ]; then
+        chown 0:0 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
+        chmod 644 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
+        $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
+        if farm_dir "$SEXT_L64" "$STAGE/ap3a_sext_lib64" libo.so &&
+           $BB mount --bind "$STAGE/libo_arm64.so" "$SEXT_L64/libo.so" &&
+           $BB mount --bind "$STAGE/libbinder64_ap3a.so" "$ROOTFS/system/lib64/libbinder.so"; then
+            $BB mount -o remount,bind,ro "$SEXT_L64" 2>/dev/null || true
+            $BB mount -o remount,bind,ro "$SEXT_L64/libo.so" 2>/dev/null || true
+            $BB mount -o remount,bind,ro "$ROOTFS/system/lib64/libbinder.so" 2>/dev/null || true
+            echo "AP3A ServiceManager bridge: bound disk-backed ro 64-bit libbinder.so + libo.so in $SEXT_L64"
+        else
+            unfarm_dir "$SEXT_L64" "$STAGE/ap3a_sext_lib64"
+            echo "!!! AP3A ServiceManager bridge: 64-bit bind failed"
+        fi
+    fi
+    if [ -f "$STAGE/libbinder32_ap3a.so" ] && [ -f "$STAGE/libo_arm32.so" ] && [ -f "$ROOTFS/system/lib/libbinder.so" ]; then
+        SEXT_L32="$ROOTFS/system/system_ext/lib"
+        [ -d "$SEXT_L32" ] || SEXT_L32="$ROOTFS/system_ext/lib"
+        if [ -d "$SEXT_L32" ]; then
+            chown 0:0 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
+            chmod 644 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
+            $BB chcon u:object_r:system_lib_file:s0 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
+            if farm_dir "$SEXT_L32" "$STAGE/ap3a_sext_lib32" libo.so &&
+               $BB mount --bind "$STAGE/libo_arm32.so" "$SEXT_L32/libo.so" &&
+               $BB mount --bind "$STAGE/libbinder32_ap3a.so" "$ROOTFS/system/lib/libbinder.so"; then
+                $BB mount -o remount,bind,ro "$SEXT_L32" 2>/dev/null || true
+                $BB mount -o remount,bind,ro "$SEXT_L32/libo.so" 2>/dev/null || true
+                $BB mount -o remount,bind,ro "$ROOTFS/system/lib/libbinder.so" 2>/dev/null || true
+                echo "AP3A ServiceManager bridge: bound disk-backed ro 32-bit libbinder.so + libo.so in $SEXT_L32"
+            else
+                unfarm_dir "$SEXT_L32" "$STAGE/ap3a_sext_lib32"
+            fi
         fi
     fi
 fi
