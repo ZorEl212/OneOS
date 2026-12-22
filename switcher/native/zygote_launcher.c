@@ -22,6 +22,7 @@
  * only. ONEOS_GUEST_JIT_ZYGOTE itself is not passed on to zygote.
  */
 #include <fcntl.h>
+#include <grp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,8 @@
 #include <unistd.h>
 
 #define AID_SYSTEM 1000
+#define AID_RESERVED_DISK 1065
+#define AID_READPROC 3009
 
 static void make_socket(const char *path, int target_fd) {
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
@@ -50,7 +53,7 @@ static void make_socket(const char *path, int target_fd) {
 
 /* Variables taken from our environment when set, else these defaults. */
 static const char *const kInherited[][2] = {
-    {"PATH", "/system/bin:/system/xbin"},
+    {"PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin"},
     {"ANDROID_ROOT", "/system"},
     {"ANDROID_DATA", "/data"},
     {"ANDROID_STORAGE", "/storage"},
@@ -71,6 +74,13 @@ int main(void) {
     int n = 0;
 
     setpgid(0, 0);
+    /* Match AOSP init.zygote64.rc: group root readproc reserved_disk.
+     * Preserving AID_READPROC (3009) lets plain isolated helpers inherit it
+     * identically to stock system zygote. */
+    {
+        const gid_t gids[] = {AID_RESERVED_DISK, AID_READPROC};
+        (void)setgroups(2, gids);
+    }
     make_socket("/dev/socket/zygote", 3);
     make_socket("/dev/socket/usap_pool_primary", 4);
 

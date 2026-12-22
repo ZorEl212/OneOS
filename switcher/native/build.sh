@@ -28,6 +28,19 @@ ls -la "$DIR/../assets/oneos_essential_key"
 "$STRIP" "$DIR/../assets/oneos_bpf_ringbuf"
 ls -la "$DIR/../assets/oneos_bpf_ringbuf"
 
+"$CC" --target=aarch64-linux-android29 -static -O2 -Wall -Wextra \
+    -o "$DIR/../assets/guest_root" "$DIR/guest_root.c"
+"$STRIP" "$DIR/../assets/guest_root"
+ls -la "$DIR/../assets/guest_root"
+# Guest su mount-namespace isolator (guest_su_isolate.so): a Zygisk API v4
+# module staged into the guest's private modules tree by guest_runtime.sh.
+# Shared, not static: it exports zygisk_module_entry only.
+"$CC" --target=aarch64-linux-android29 -shared -fPIC -fvisibility=hidden -O2 -Wall -Wextra -Werror \
+    -Wl,-soname,liboneos_su_isolate.so \
+    -o "$DIR/../assets/guest_su_isolate.so" "$DIR/guest_su_isolate.c"
+"$STRIP" "$DIR/../assets/guest_su_isolate.so"
+ls -la "$DIR/../assets/guest_su_isolate.so"
+
 # Bluetooth audio bridge (oneos_btaudio.cpp): dynamic, it needs the phone's
 # libbinder_ndk.so; API 31 for AParcel_appendFrom.
 "${CC}++" --target=aarch64-linux-android31 -O2 -Wall -Wextra -std=c++17 -static-libstdc++ \
