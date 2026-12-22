@@ -662,6 +662,37 @@ add)
                 ;;
         esac
     fi
+    # Samsung firmware sets partition.*.verified=2 (logging) alongside enforcing verity;
+    # align 2 -> 1 in-place (same length) for the session and restore via $OVR on return.
+    if [ "${ONEOS_GUEST_VERIFIED_COHERENCE:-1}" = 1 ] &&
+       [ "$(getprop ro.boot.verifiedbootstate)" = green ] &&
+       [ "$(getprop ro.boot.veritymode)" = enforcing ]; then
+        for _vp in system vendor product odm; do
+            _vk="partition.$_vp.verified"
+            _vv=$(getprop "$_vk")
+            if [ "$_vv" = 2 ] && grep -qxF "$_vk" "$HOST" && "$RP" -n "$_vk" 1 2>/dev/null; then
+                echo "$_vk=$_vv" >> "$OVR"
+            fi
+        done
+    fi
+    # Blank host-set --inline-max-code-units=0 when no guest Xposed framework is enabled
+    # so guest dexopt compiles app odex files normally.
+    if [ "${ONEOS_GUEST_CLEAN_DEX2OAT_FLAGS:-1}" = 1 ]; then
+        _dfk=dalvik.vm.dex2oat-flags
+        _dfv=$(getprop "$_dfk")
+        case "$_dfv" in
+            *--inline-max-code-units=0*)
+                _gv_on=0
+                for _gm in "$STAGE/data/oneos_root/adb/modules/zygisk_vector" "$STAGE/data/oneos_root/adb/modules/zygisk_lsposed"; do
+                    [ -d "$_gm" ] && [ ! -f "$_gm/disable" ] && [ ! -f "$_gm/remove" ] && _gv_on=1
+                done
+                if [ "$_gv_on" = 0 ] && grep -qxF "$_dfk" "$HOST" && "$RP" -n "$_dfk" "" 2>/dev/null; then
+                    echo "$_dfk=$_dfv" >> "$OVR"
+                    echo "guest_props: $_dfk cleared for the session (was '$_dfv')"
+                fi
+                ;;
+        esac
+    fi
     # Bluetooth audio offload (run 44: the earbuds connected, audio stayed on the
     # speaker). A2DP keeps One UI's offload: Samsung's QTI HAL turns its offload
     # path on from the vendor parameter l_a2dp_format, which guest_start.sh now
