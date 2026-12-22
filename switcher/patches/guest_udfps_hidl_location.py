@@ -91,8 +91,14 @@ def main(root):
             changed.append(top(root, auths[0]))
     else:
         adapters = find(root, ADAPTER)
+        if not adapters:
+            # A framework without the HIDL fingerprint path (Moto's Android 17, Hello UI 17 12-20) has nothing to place:
+            # the AIDL provider's place is guest_udfps_location's.
+            print("guest_udfps_hidl_location: no AuthService.getHidlFingerprintSensorProps(II) (no HIDL fingerprint "
+                  "path in this framework): nothing to patch", file=sys.stderr)
+            return
         if len(adapters) != 1:
-            sys.exit("guest_udfps_hidl_location: no AuthService.getHidlFingerprintSensorProps(II) or HidlToAidlSensorAdapter: not patched")
+            sys.exit(f"guest_udfps_hidl_location: expected one HidlToAidlSensorAdapter, found {len(adapters)}")
         ad = open(adapters[0], encoding="utf-8").read()
         if HELPER + "->props()" not in ad:
             matches = list(HIDL_ADAPTER_RE.finditer(ad))
