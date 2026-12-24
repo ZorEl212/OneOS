@@ -1,0 +1,35 @@
+# framework overlays built by scripts/make-overlays.sh with the storage, installd, power, sysrq, weaver, biometric, gatekeeper, pdb, apexd, appid15000, nousers, nativeservices, wipesecrets and ksuappid guards, and the secims carve-out (com.sec.imsservice kept in android.uid.system from /system_ext/priv-app/OneOSSecIms only)
+# installd and IOemNetd codes read on the phone at runtime (OneOSInstalldCodes, OneOSOemNetdCodes): One UI 9.0 and 9.5 phones
+# charger power from Samsung's charging_type in BatteryService (OneOSChargePower)
+# guest vold name: gvld (vold_patched, service.incremental_patched.so and services_patched.jar)
+# framework_patched.jar: the image's framework.jar with One UI's camera transaction codes (patches/pixel_camera_abi.py)
+# libcamera_client_patched.so, libcameracompatbilityinfo_patched.so: the native camera client with One UI's codes (patches/pixel_camera_native.py)
+# r22 (0.4.55): services_patched.jar with patches/guest_secims_path_upgrade.py (the IMS carve-out also takes /system/system_ext/priv-app/OneOSSecIms)
+# 0.4.57: framework_patched.jar + guest_secims_members.py (Samsung IMS crashed on SEM_INT, getGroupIdLevel2, isPsOnlyReg); 0.4.57: samcam with fix_notification_icon.py (the camera's own SPR notification icons crashed photo saving and video)
+# 0.4.58: samcam with the patched scamera_sdk_util.jar again (repatch-scamera-util.sh; 0.4.55-0.4.57 shipped One UI's own)
+# 0.4.59: samcam with fix_recorder_track_started.py (videos kept on Stop; AOSP's recorder sends no 905)
+# 0.4.59: samcam with fix_gallery_fallback.py (the thumbnail opens the guest's gallery)
+# 0.4.59: samcam with fix_recorder_progress.py and fix_secmedia_insert.py (recording timer; videos saved without secmedia)
+# 0.4.59: samcam with the timer started by a 0 report and stopped with the recorder, secmedia queries on MediaStore, gallery fallback for secmedia uris
+# 0.4.59: samcam with the video rotation written after the stop (fix_video_rotation.py)
+# 0.4.63: services_patched.jar + guest_pdb_init_survives.py (the PDB start task survives a failed FRP deactivation: no init timeout)
+# 0.4.95: services_patched.jar + guest_local_lock.py (the guest's own screen lock: a PIN, pattern or password kept and checked in the guest; nothing reaches the phone's gatekeeper, weaver or keystore)
+# 0.5.00: services_patched.jar + guest_pdb_frp_writes_fail.py (with One UI's FRP active a guest PDB write fails as an I/O error instead of killing system_server's main thread: no black screen at the first start)
+# 0.5.01: framework_patched.jar + guest_secims_ready.py (Samsung IMS hears telephony is ready for a call's callbacks once telephony attaches to the session: calls end in the guest)
+# biometric-remove guard: services_patched.jar never removes a fingerprint or face template (patches/guest_no_biometric_remove.py); the fingerprint sensor through AIDL (patches/guest_force_aidl_fingerprint.py, from pull request #152)
+# guest lock enrolment handle: verifyGatekeeperPasswordHandle answers the guest lock's own handle with a placeholder token (patches/guest_local_lock_hat.py, from pull request #152)
+# in-display fingerprint place: FingerprintProvider.getWorkaroundSensorProps asks OneOSUdfps (/data/system/oneos_udfps, from the phone's sysfs) first (patches/guest_udfps_location.py)
+3d1e391a2a9042aba2d3238b91014c35a60c476ada648651b6306573a358d80e  vold_patched
+f37f052c577c7a2f7de5ef13fbdf070531933add94507ff2ab0713eeabcfab4a  service.incremental_patched.so
+357fa17f86b9cb7f0f4e517b940b5476693db1c4e411a0dc95bb701666ad724c  libcamera_client_patched.so
+# 0.5.37 (nothing_r41): One UI 9.5 phones' camera codes (host_camera_oneui95.txt; guest_prepare.sh binds these when ro.build.version.oneui >= 90500): framework_patched_oneui95.jar libcamera_client_patched_oneui95.so
+# 0.5.49 (nothing_r42): framework_patched_oneui95.jar writes One UI 9.5's sixth CameraCompatibilityInfo field (switcher/patches/cci_oneui95.py; HyperOS on the S26 Ultra died on the five-field one)
+# 0.5.51 (nothing_r43): framework_patched_oneui95.jar also reads the sixth CameraCompatibilityInfo field (switcher/patches/cci_oneui95.py; S26 Ultra PixelOS 356d83de: six written, five read, no app started)
+# 0.5.79 test 14 (overlays_nothing_r44, 2026-12-19) = overlays_nothing_r43 + services_patched.jar with patches/guest_sched_policy_root.py: uid 0 (the guest's root audioserver) gets real-time priority from SchedulingPolicyService (Kadir A26 EvoX R3873: Roblox 3 fps, FMOD's AAudio stream restarted ~1400 times after registerAudioThread was refused)
+# ONEOS_GUEST_FP_CHAIN: patches/guest_fp_own.py patches/guest_fp_own_hidl.py patches/guest_udfps_hidl_location.py
+# nothing-a15 (Galaxy S21 One UI 7 / SDK 35, kernel 5.4) from nothing-f8u r44 + Metroid
+e1b167dccc3dcfca881254a85a4e73afc05063930af81106a7f53ad2a0a797ab  services_patched.jar
+11c953b1b9a07dd903ea7b90c49117a85ffb8f7e5205eafa11ae5cccb2112444  framework_patched.jar
+52a2fc12fef38a934d290738fead459b508e1ebb52147ff30dc06c53a53bf6f4  framework_patched_oneui7.jar
+10c93f509090ae7959b10037d382d9afe018171d66607fbd3c537eda087793a0  telephony-common_patched.jar
+9cb31f8af0a15237280e56cb59ecf33004196e4fb9e158fec8b2e930a1f01a13  libbinder64_ap3a.so

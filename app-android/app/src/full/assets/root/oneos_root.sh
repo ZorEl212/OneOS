@@ -193,6 +193,7 @@ SET_HYPERHK="OneOSCameraProcessingStub.apk OneOSFoldCutout.apk OneOSGuest.apk On
 # patch (its build is unknown to the patcher) and no signal poll injection.
 SET_NOTHING="NothingGenerateRingtoneService_patched.apk NothingLauncher3_patched.apk OneOSBrightnessRange.apk OneOSFoldCutout.apk OneOSGuest.apk OneOSNtAbout.apk OneOSNtAboutFlip.apk OneOSNtAboutFold8.apk OneOSNtAboutPhone.apk OneOSNtAboutS26U.apk OneOSNtEssentialKey.apk OneOSPhoneInjection.apk OneOSTabletQs.apk SystemUI_patched.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar guards.txt healthfitness_payload.img i18n_payload.img ims-ext-common_patched.jar libbootanimation_preapex_patched.so libcamera_client_patched.so mediaprovider_payload.img nfcservices_payload.img nothing_customringtone.tar nothing_product_media.tar nt-telephony-common_patched.jar ondevicepersonalization_payload.img oneos-telephony.jar oneos-telephony.sha256 permission_payload.img rkpd_payload.img runtime_payload.img samcam.tar samcam_bar.tar sdkext_payload.img service.incremental_patched.so services_patched.jar surfaceflinger_patched vold_patched wifi_payload.img"
 SET_NOTHINGA="NothingLauncher3_patched.apk OneOSBrightnessRange.apk OneOSBrightnessRange34.apk OneOSFoldCutout.apk OneOSGuest.apk OneOSNtAbout.apk OneOSNtAboutFlip.apk OneOSNtAboutFold8.apk OneOSNtAboutPhone.apk OneOSNtAboutS26U.apk OneOSNtEssentialKey.apk OneOSPhoneInjection.apk OneOSTabletQs.apk SystemUI_patched.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar gmssystem_payload.img guards.txt healthfitness_payload.img i18n_payload.img ims-ext-common_patched.jar libbootanimation_preapex_patched.so libcamera_client_patched.so mediaprovider_payload.img nfcservices_payload.img nothing_product_media.tar nt-telephony-common_patched.jar ondevicepersonalization_payload.img oneos-apex-requires.txt oneos-telephony.jar oneos-telephony.sha256 permission_payload.img rkpd_payload.img runtime_payload.img samcam_a.tar sdkext_payload.img service.incremental_patched.so services_patched.jar surfaceflinger_patched telephony-common_patched.jar vold_patched wifi_payload.img"
+SET_NOTHINGAFIVE="NothingGenerateRingtoneService_patched.apk NothingLauncher3_patched.apk NothingSettings_patched.apk NothingSettings_patched.apk.src_sha256 OneOSBrightnessRange.apk OneOSFoldCutout.apk OneOSGuest.apk OneOSNtAbout.apk OneOSNtAboutFlip.apk OneOSNtAboutFold8.apk OneOSNtAboutPhone.apk OneOSNtAboutS26U.apk OneOSNtEssentialKey.apk OneOSPhoneInjection.apk OneOSTabletQs.apk SystemUI_patched.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img conscrypt_payload.img crashrecovery_payload.img devicelock_payload.img extservices_payload.img framework_patched.jar framework_patched_oneui7.jar guards.txt healthfitness_payload.img i18n_payload.img ims-ext-common_patched.jar ipsec_payload.img libbinder64_ap3a.so libbootanimation_preapex_patched.so libcamera_client_patched.so media.swcodec_payload.img media_payload.img mediaprovider_payload.img neuralnetworks_payload.img nfcservices_payload.img nothing_customringtone.tar nothing_product_media.tar npumanager_payload.img nt-telephony-common_patched.jar ondevicepersonalization_payload.img oneos-telephony.jar oneos-telephony.sha256 os.statsd_payload.img permission_payload.img profiling_payload.img qti-telephony-utils_patched.jar resolv_payload.img rkpd_payload.img runtime_payload.img scheduling_payload.img sdkext_payload.img service.incremental_patched.so services_patched.jar surfaceflinger_patched telephony-common_patched.jar telephonycore_payload.img tethering_connectivity_native_a17.so tzdata_payload.img uprobestats_payload.img uwb_payload.img vold_patched webapp_payload.img wifi_payload.img"
 # One UI 9.5 (0.5.22): the Galaxy S26 Ultra build's guarded jars and camera libraries, signal poll, payloads and software floating features (set r1); no vold, no tethering.
 SET_ONEUI="OneOSFoldCutout.apk OneOSGuest.apk OneOSPhoneInjection.apk OneOSPixelStatusBar.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar gmssystem_payload.img guards.txt healthfitness_payload.img i18n_payload.img libcamera_client_patched.so libcameracompatbilityinfo_patched.so mediaprovider_payload.img nfcservices_payload.img npumanager_payload.img ondevicepersonalization_payload.img oneos-apex-requires.txt oneos-telephony.jar oneos-telephony.sha256 oneui_floating_add.txt permission_payload.img rkpd_payload.img runtime_payload.img sdkext_payload.img services_patched.jar vold_patched service.incremental_patched.so telephony-common_patched.jar telephonycore_payload.img webapp_payload.img wifi_payload.img samcam_a_oneui.tar samsung.shell_payload.img SamsungDeviceHealthManagerService_patched.apk"
 # One UI 9.5 on the Z Fold8 (0.5.35, pull request #328): the same plus Josh's Fold8 files.
@@ -1076,6 +1077,7 @@ profile_set() {
         "m47 nothingos5-asteroids") echo nothing-a ;;
         "a15-5g oxygenos16-cph2745") echo oxygen16 ;;
         "o1q lineage24-infiniti") echo lineage-a15 ;;
+        "o1q nothingos5-metroid") echo nothing-a15 ;;
         *) a17_on_a16_set "$1" "$2" ;;
     esac
 }
@@ -1191,6 +1193,7 @@ set_files() {
         hyper-hk-a16) echo "$SET_HYPERHK conscrypt_payload.img devicelock_payload.img ipsec_payload.img media.swcodec_payload.img media_payload.img neuralnetworks_payload.img nfcservices_payload.img npumanager_payload.img os.statsd_payload.img profiling_payload.img resolv_payload.img scheduling_payload.img telephonycore_payload.img tzdata_payload.img uprobestats_payload.img uwb_payload.img webapp_payload.img tethering_connectivity_native_a17.so framework_patched_oneui8.jar framework_patched_oneui85.jar" ;;
         nothing-f8u) echo "$SET_NOTHING framework_patched_oneui95.jar libcamera_client_patched_oneui95.so" ;;
         nothing-a) echo "$SET_NOTHINGA" ;;
+        nothing-a15) echo "$SET_NOTHINGAFIVE" ;;
         # Nothing OS 5 on One UI 8 (0.5.59, pull request #416, the S22s): the nothing-a files, the image's Android 17
         # modules One UI 8 cannot lend, its connectivity_native and qti-telephony-utils with ims-ext-common's classes.
         nothing-a-a16) echo "$SET_NOTHINGA conscrypt_payload.img profiling_payload.img os.statsd_payload.img media_payload.img media.swcodec_payload.img resolv_payload.img ipsec_payload.img uwb_payload.img devicelock_payload.img scheduling_payload.img neuralnetworks_payload.img tzdata_payload.img uprobestats_payload.img npumanager_payload.img telephonycore_payload.img webapp_payload.img tethering_connectivity_native_a17.so qti-telephony-utils_patched.jar framework_patched_oneui8.jar framework_patched_oneui85.jar NothingSettings_patched.apk NothingSettings_patched.apk.src_sha256" ;;
@@ -1240,6 +1243,8 @@ set_image() {
         nothing-f8u) echo nothingos5-metroid ;;
         nothing-a) echo nothingos5-asteroids ;;
         nothing-a-a16) echo nothingos5-asteroids ;;
+        nothing-a15) echo nothingos5-metroid ;;
+
         oneui95) echo oneui95-s948b ;;
         oneui95-f8) echo oneui95-s948b ;;
         oneui95-a16) echo oneui95-s948b ;;
@@ -1580,7 +1585,7 @@ image_sdk() { # <image id>
 }
 # a17_on_a16 <image id>: the tester build's one pair, One UI 9.5 (SDK 37) on this phone's One UI 8 (SDK 36).
 a17_on_a16() {
-    if [ "$1" = lineage24-infiniti ] && [ "$(getprop ro.build.version.sdk)" = 35 ] && [ "${M_PROFILE:-${P_PROFILE:-}}" = o1q ]; then
+    if { [ "$1" = lineage24-infiniti ] || [ "$1" = nothingos5-metroid ]; } && [ "$(getprop ro.build.version.sdk)" = 35 ] && [ "${M_PROFILE:-${P_PROFILE:-}}" = o1q ]; then
         return 0
     fi
     [ "$(image_sdk "$1")" = 37 ] && [ "$(getprop ro.build.version.sdk)" = 36 ] || return 1

@@ -81,6 +81,8 @@ val packageSets: Map<String, Pair<File, List<String>>> = linkedMapOf(
     // Nothing OS 5.0 (0.4.33), the Z Fold8 Ultra only: its chips need SVE/SME.
     "nothing-f8u" to (File(repoRoot, "out/overlays_nothing_r44") to listOf("tethering_payload.img")),
     "nothing-a" to (File(repoRoot, "out/overlays_nothing_a_r9") to listOf("tethering_payload.img")),
+    "nothing-a15" to (File(repoRoot, "out/overlays_nothing_a15") to listOf("tethering_payload.img")),
+
     // OxygenOS 16 (0.4.67, experimental), for the phones on One UI 8 (Android 16): no fold overlays, no
     // tethering (One UI's stays), no apex requirement list (no ColorOS set ships one).
     "oxygen16" to (File(repoRoot, "out/overlays_oxygen16_r4") to listOf("tethering_payload.img", "OneOSWallpapersFoldGrid.apk",

@@ -1355,6 +1355,7 @@ object Profiles {
         form = FormFactor.BAR,
         choices = listOf(
             ImageChoice(Images.ID_LINEAGE, PackageSets.ID_LINEAGE_A15, tested = true),
+            ImageChoice(Images.ID_NOTHING_METROID, PackageSets.ID_NOTHING_A15, tested = false),
         ),
     )
 

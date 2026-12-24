@@ -6778,6 +6778,12 @@
           "label": "LineageOS 24, OnePlus 15 build",
           "set": "lineage-a15",
           "tested": true
+        },
+        {
+          "image": "nothingos5-metroid",
+          "label": "Nothing OS 5.0, Metroid build",
+          "set": "nothing-a15",
+          "tested": false
         }
       ]
     }

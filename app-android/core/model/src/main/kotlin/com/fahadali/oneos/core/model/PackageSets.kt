@@ -175,6 +175,7 @@ object PackageSets {
     const val ID_NOTHING_F8U = "nothing-f8u"
     const val ID_NOTHING_A = "nothing-a"
     const val ID_NOTHING_A_A16 = "nothing-a-a16"
+    const val ID_NOTHING_A15 = "nothing-a15"
     const val ID_HYPER_HK_A16 = "hyper-hk-a16"
     const val ID_ORIGINOS_A16 = "originos-a16"
     const val ID_OXYGEN16 = "oxygen16"
@@ -1414,6 +1415,24 @@ object PackageSets {
         approxBytes = 519_288_506L,
     )
 
+    /** Official Nothing OS 5.0 (Metroid, CQ2A.260522.002-CP2A.260605.016) overlay set for Galaxy S21 on One UI 7 (SDK 35). */
+    val NOTHING_A15 = NOTHING_F8U.copy(
+        id = ID_NOTHING_A15,
+        sourceDir = "out/overlays_nothing_a15",
+        files = NOTHING_F8U.files.filter {
+            it !in CAM95 && it.name != "samcam.tar" && it.name != "samcam_bar.tar"
+        } + (A16_EXTRA_PAYLOADS + NOTHING_A16_OWN_PAYLOADS).map { PackageFile("${it}_payload.img", FileRole.APEX_PAYLOAD) }
+            .filter { it !in NOTHING_F8U.files } +
+            PackageFile("telephony-common_patched.jar", FileRole.GUARD_JAR) +
+            PackageFile("qti-telephony-utils_patched.jar", FileRole.FRAMEWORK_JAR) +
+            PackageFile("NothingSettings_patched.apk", FileRole.GUEST_FIX) +
+            PackageFile("NothingSettings_patched.apk.src_sha256", FileRole.GUEST_FIX) +
+            PackageFile(A17_CONNECTIVITY_NATIVE, FileRole.GUEST_FIX) +
+            PackageFile("framework_patched_oneui7.jar", FileRole.GUARD_JAR) +
+            PackageFile("libbinder64_ap3a.so", FileRole.GUARD_LIBRARY),
+        approxBytes = 1_003_257_091L,
+    )
+
     /**
      * 0.5.79 (owner 12-17: "Add originOS to S22 series and S23FE and all"): OriginOS 7 on the phones held on One UI 8
      * ([Profiles.withOriginOsOnA16]), made by scripts/make-a16-set.sh from [ORIGINOS] r31 with the image's files pulled by
@@ -1434,7 +1453,7 @@ object PackageSets {
         approxBytes = 1_066_602_440L,
     )
 
-    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, LINEAGE_A15, ONEUI95, ONEUI95_F8, ONEUI95_A16, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16, ORIGINOS_A16, HELLOUI17)
+    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, NOTHING_A15, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, LINEAGE_A15, ONEUI95, ONEUI95_F8, ONEUI95_A16, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16, ORIGINOS_A16, HELLOUI17)
 
     fun byId(id: String, sets: List<PackageSet> = ALL): PackageSet? = sets.firstOrNull { it.id == id }
 }

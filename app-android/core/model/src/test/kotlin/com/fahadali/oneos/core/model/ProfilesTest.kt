@@ -312,7 +312,7 @@ class ProfilesTest {
                 Profiles.FOLD8, Profiles.S_8850, Profiles.S_8850_JP, Profiles.S_ULTRA_8650, Profiles.S_8650, Profiles.S_8550, Profiles.S_PLUS_8550,
                 Profiles.S_PLUS_8850, Profiles.S_PLUS_9965, Profiles.FLIP5, Profiles.FOLD6, Profiles.FLIP8, Profiles.FOLD5, Profiles.S_ULTRA_8550, Profiles.S_9945, Profiles.S_EDGE_8750,
                 Profiles.S_9965, Profiles.S_PLUS_9945, Profiles.S_ULTRA_8550_JP, Profiles.S_8550_JP, Profiles.S_PLUS_8650,
-                Profiles.S_8750_JP, Profiles.S_8550_DCM), // 0.5.51: the au S25; 0.5.54: the Z Flip5 and Z Fold5 (owner); 0.5.77: the docomo S23
+                Profiles.S_8750_JP, Profiles.S_8550_DCM, Profiles.O1Q), // 0.5.51: the au S25; 0.5.54: the Z Flip5 and Z Fold5 (owner); 0.5.77: the docomo S23
             Profiles.BUILT_IN.filter { it.choice(Images.ID_NOTHING_METROID) != null },
         )
         // Galaxy S23 and S23+ (0.4.11): the X9U image, untested, with the will-most-likely-not-start note.
