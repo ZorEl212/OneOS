@@ -497,10 +497,10 @@ fi
 # groups declared in the guest's task_profiles.json (foreground_window) must
 # exist and be writable by system_server (uid 1000) on Android 15 hosts.
 _TP_JSON="$ROOTFS/system/etc/task_profiles.json"
-if grep -q '"foreground_window"' "$_TP_JSON" 2>/dev/null; then
+if grep -qE '"(foreground_window|nt_foreground|ntcam-algo)"' "$_TP_JSON" 2>/dev/null; then
     _CUR_BOOT=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
     if [ "$(cat "$STAGE/guest_cgroups.boot" 2>/dev/null)" != "$_CUR_BOOT" ]; then
-        rm -f "$STAGE/guest_cgroups.created"
+        rm -f "$STAGE/guest_cgroups.created" "$STAGE/guest_cpuset.before"
         echo "$_CUR_BOOT" > "$STAGE/guest_cgroups.boot"
     fi
     _cg_ensure_cpuset() {
@@ -529,9 +529,40 @@ if grep -q '"foreground_window"' "$_TP_JSON" 2>/dev/null; then
             chmod 0664 "$_d/tasks" "$_d/cgroup.procs" 2>/dev/null || true
         fi
     }
-    _cg_ensure_cpuset foreground_window
-    _cg_ensure_cpuctl foreground_window
-    echo "Guest cgroups: foreground_window=1"
+    _cg_save_and_widen_cpuset() {
+        _csf="/dev/cpuset/$1/cpus"
+        [ -w "$_csf" ] && [ -r /dev/cpuset/cpus ] || return 0
+        _all=$(cat /dev/cpuset/cpus 2>/dev/null | head -n 1)
+        _cur=$(cat "$_csf" 2>/dev/null | head -n 1)
+        [ -n "$_all" ] && [ -n "$_cur" ] && [ "$_cur" != "$_all" ] || return 0
+        if ! grep -q "^${_csf}	" "$STAGE/guest_cpuset.before" 2>/dev/null; then
+            _ug=$(stat -c '%u:%g' "$_csf" 2>/dev/null)
+            _md=$(stat -c '%a' "$_csf" 2>/dev/null)
+            printf '%s\t%s\t%s\t%s\n' "$_csf" "$_ug" "$_md" "$_cur" >> "$STAGE/guest_cpuset.before"
+        fi
+        echo "$_all" > "$_csf" 2>/dev/null || true
+    }
+    _cg_log=""
+    if grep -q '"foreground_window"' "$_TP_JSON" 2>/dev/null; then
+        _cg_ensure_cpuset foreground_window
+        _cg_ensure_cpuctl foreground_window
+        _cg_log="$_cg_log foreground_window=1"
+    fi
+    if grep -q '"nt_foreground"' "$_TP_JSON" 2>/dev/null; then
+        _cg_ensure_cpuset nt_foreground
+        _cg_ensure_cpuctl nt_foreground
+        # Nothing OS 5 places persistent SystemUI and Launcher (BFGS) into
+        # cpuset:/restricted; on Samsung hosts restricted is 0-2 (little cores
+        # only), stalling QS and Recents. Widen for the guest and restore via
+        # guest_cpuset.before on return to One UI.
+        _cg_save_and_widen_cpuset restricted
+        _cg_log="$_cg_log nt_foreground=1 restricted=$(cat /dev/cpuset/restricted/cpus 2>/dev/null | head -n 1)"
+    fi
+    if grep -q '"ntcam-algo"' "$_TP_JSON" 2>/dev/null; then
+        _cg_ensure_cpuset ntcam-algo
+        _cg_log="$_cg_log ntcam-algo=1"
+    fi
+    [ -n "$_cg_log" ] && echo "Guest cgroups:$_cg_log"
 fi
 
 if [ ! -e /dev/binderfs/binder ]; then
