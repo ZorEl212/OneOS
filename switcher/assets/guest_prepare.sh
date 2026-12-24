@@ -2473,8 +2473,7 @@ fi
 # system_ext's top level (for images without system_ext/apex, e.g. LineageOS 24) cannot drop
 # the libo.so bind mount; farm_dir uses --rbind so existing secims lib64 binds are preserved.
 if [ -f "$STAGE/libbinder64_ap3a.so" ] && [ -f "$STAGE/libo_arm64.so" ] && [ -f "$ROOTFS/system/lib64/libbinder.so" ]; then
-    SEXT_L64="$ROOTFS/system/system_ext/lib64"
-    [ -d "$SEXT_L64" ] || SEXT_L64="$ROOTFS/system_ext/lib64"
+    SEXT_L64="$GUEST_SYSTEM_EXT/lib64"
     if [ -d "$SEXT_L64" ]; then
         chown 0:0 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
         chmod 644 "$STAGE/libo_arm64.so" "$STAGE/libbinder64_ap3a.so" 2>/dev/null || true
@@ -2492,8 +2491,7 @@ if [ -f "$STAGE/libbinder64_ap3a.so" ] && [ -f "$STAGE/libo_arm64.so" ] && [ -f 
         fi
     fi
     if [ -f "$STAGE/libbinder32_ap3a.so" ] && [ -f "$STAGE/libo_arm32.so" ] && [ -f "$ROOTFS/system/lib/libbinder.so" ]; then
-        SEXT_L32="$ROOTFS/system/system_ext/lib"
-        [ -d "$SEXT_L32" ] || SEXT_L32="$ROOTFS/system_ext/lib"
+        SEXT_L32="$GUEST_SYSTEM_EXT/lib"
         if [ -d "$SEXT_L32" ]; then
             chown 0:0 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
             chmod 644 "$STAGE/libo_arm32.so" "$STAGE/libbinder32_ap3a.so" 2>/dev/null || true
