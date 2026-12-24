@@ -13785,7 +13785,7 @@ if [ "$A17_ON_A16" = 1 ] && [ ! -e /apex/com.android.bt ] && [ -d "$ROOTFS/apex/
     bok=1
     if [ -n "$bapk" ] && [ ! -e "$BSYS/priv-app/Bluetooth" ]; then
         cp "$bapk" "$BW/app/Bluetooth/Bluetooth.apk" || bok=0
-        for blib in "$BM"/lib64/libbluetooth_jni.so "$BM"/lib64/libcrypto.so; do
+        for blib in "$BM"/lib64/*.so; do
             [ -f "$blib" ] && { cp "$blib" "$BW/app/Bluetooth/lib/arm64/" || bok=0; }
         done
         bperm=""; bsys=""
