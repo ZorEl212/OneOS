@@ -147,6 +147,8 @@ public final class OneOSScreenWatch implements Runnable {
   sWatch = null;
   final boolean isNothingOs = new File("/system_ext/framework/nt-telephony-common.jar").exists();
   final boolean hasOpticalUdfps = new File("/data/system/oneos_fp_touch").isFile();
+  final boolean hasLegacyTsp = !new File("/sys/class/sec/tsp/enabled").exists()
+      && new File("/sys/class/sec/tsp/input/enabled").exists();
   final boolean hasHwFodLpwg = hasOpticalUdfps && hasHardwareFodLpwg();
   Class<?> sm = Class.forName("android.os.ServiceManager");
   Method get = sm.getMethod("getService", String.class);
@@ -226,22 +228,24 @@ public final class OneOSScreenWatch implements Runnable {
 
    if (isNothingOs) {
     if (last != 1) {
-     if (!aodOn()) {
+     boolean aod = aodOn();
+     if (!aod && (!hasLegacyTsp || hasOpticalUdfps)) {
       Thread.sleep(400);
       continue;
      }
-     long rem = 1500L - (now - sleepAt);
+     long waitMs = aod ? 1500L : 350L;
+     long rem = waitMs - (now - sleepAt);
      if (rem > 0) {
-      Thread.sleep(Math.min(rem, 300L));
+      Thread.sleep(Math.min(rem, 150L));
       continue;
      }
      if (!alive(guest)) break;
      try { if ((Boolean) interactive.invoke(pm)) continue; } catch (Throwable t) { continue; }
      write(1);
-     if (changes++ < 40) log("asleep(aod): " + FLAG + " = 1");
+     if (changes++ < 40) log("asleep(" + (aod ? "aod" : "hlpm") + "): " + FLAG + " = 1");
      last = 1;
     }
-    Thread.sleep(300);
+    Thread.sleep(200);
     continue;
    }
 
