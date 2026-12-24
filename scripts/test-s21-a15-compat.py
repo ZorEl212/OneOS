@@ -394,11 +394,11 @@ class Kernel54AndA17SwitchHooksTest(unittest.TestCase):
         )[1].split("UCL=${ONEOS_GUEST_SF_UCLAMP:-384}", 1)[0]
         touch_blk = "TT=ro.surface_flinger.set_touch_timer_ms;" + touch_blk
         sf_blk = props.split(
-            'if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "${ONEOS_GUEST_SF_PHASE_FIX:-1}" = 1 ]', 1
+            '_sfp=$(getprop ro.surface_flinger.vsync_sf_event_phase_offset_ns)', 1
         )[1].split(
             'if [ "${ONEOS_GUEST_SYSTEMSERVER_SPEED:-1}" = 1 ]; then', 1
         )[0]
-        sf_blk = 'if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "${ONEOS_GUEST_SF_PHASE_FIX:-1}" = 1 ]' + sf_blk
+        sf_blk = '_sfp=$(getprop ro.surface_flinger.vsync_sf_event_phase_offset_ns)' + sf_blk
         with tempfile.TemporaryDirectory() as td:
             tdp = Path(td)
             stage = tdp / "stage"
@@ -470,6 +470,22 @@ class Kernel54AndA17SwitchHooksTest(unittest.TestCase):
             self.assertIn("debug.sf.high_fps_early_app_phase_offset_ns", added.read_text())
             self.assertIn("debug.sf.hwc.min.duration", added.read_text())
             self.assertIn("dual-rate PhaseOffsets fix", run.stdout)
+            # Also verify unset ro.surface_flinger.vsync_sf_event_phase_offset_ns (Nothing OS 5 on One UI 7) triggers fix.
+            db.write_text(
+                "ro.surface_flinger.set_touch_timer_ms=300\n"
+                "debug.sf.high_fps_late_sf_phase_offset_ns=100000\n"
+            )
+            ovr.write_text("")
+            added.write_text("")
+            run2 = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+            final2 = dict(line.split("=", 1) for line in db.read_text().splitlines() if "=" in line)
+            self.assertEqual(final2["ro.surface_flinger.vsync_sf_event_phase_offset_ns"], "6000000")
+            self.assertEqual(final2["debug.sf.high_fps_late_sf_phase_offset_ns"], "1333333")
+            self.assertIn("dual-rate PhaseOffsets fix", run2.stdout)
+        gp = Path(ASSETS, "guest_prepare.sh").read_text("utf-8")
+        self.assertIn('for blib in "$BM"/lib64/*.so; do', gp)
+        self.assertIn('SM-A356*|SM-G991*) BL_LIGHTS=1', gp)
+        self.assertIn('[ "${ONEOS_PROFILE:-}" = o1q ] && BHA=1', props)
 
     def test_a15_camera_allows_aux_for_allowlisted_camera_apps_only(self):
         import importlib.util

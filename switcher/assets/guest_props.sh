@@ -320,10 +320,8 @@ add)
     if [ ! -e "$ROOTFS/system/framework/oplus-services.jar" ] && [ ! -e "$ROOTFS/system/framework/miui-services.jar" ] &&
        [ ! -e "$ROOTFS/system/system_ext/framework/nt-telephony-common.jar" ] && [ ! -e "$ROOTFS/system_ext/framework/nt-telephony-common.jar" ] &&
        ! grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; then
-        for kv in "sys.brightness.disable_gamma_conversion=true:${ONEOS_GUEST_LINEAR_BRIGHTNESS:-1}" \
-                  "ro.surface_flinger.use_content_detection_for_refresh_rate=false:$([ -f "$STAGE/data/oneos_adaptive" ] && echo 1 || echo 0)"; do
-            [ "${kv##*:}" = 1 ] || continue
-            kv=${kv%:*}; key=${kv%%=*}; value=${kv#*=}
+        if [ "${ONEOS_GUEST_LINEAR_BRIGHTNESS:-1}" = 1 ]; then
+            key=sys.brightness.disable_gamma_conversion; value=true
             hv=$(getprop "$key")
             if [ "$hv" = "$value" ]; then
                 echo "guest_props: $key is already $value"
@@ -333,7 +331,23 @@ add)
             else
                 echo "guest_props: $key could not be set"
             fi
-        done
+        fi
+    fi
+    # Adaptive refresh tuning & SurfaceFlinger uclamp (AOSP SystemUI + Nothing OS; not ColorOS, HyperOS or One UI).
+    if [ ! -e "$ROOTFS/system/framework/oplus-services.jar" ] && [ ! -e "$ROOTFS/system/framework/miui-services.jar" ] &&
+       ! grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null; then
+        if [ -f "$STAGE/data/oneos_adaptive" ]; then
+            key=ro.surface_flinger.use_content_detection_for_refresh_rate; value=false
+            hv=$(getprop "$key")
+            if [ "$hv" = "$value" ]; then
+                echo "guest_props: $key is already $value"
+            elif "$RP" -n "$key" "$value" 2>/dev/null; then
+                echo "$key=$hv" >> "$OVR"
+                echo "guest_props: $key=$value for the session (was '${hv}')"
+            else
+                echo "guest_props: $key could not be set"
+            fi
+        fi
         # 0.5.63 (Galaxy A56 Exynos 1580, Pixel 18 report 36b60cec, 0.5.62: "locked at 60 Hz, only scaling up to
         # 120"): with content detection off, a still screen goes down to the lower mode when SurfaceFlinger's idle
         # timer runs out, and that timer is the phone's own ro.surface_flinger.set_idle_timer_ms. The A56's is
@@ -2507,10 +2521,11 @@ ro.miui.backdrop_sampling_enabled=true"
     # clean 2-frame 31.3 ms pipeline) from >=90 Hz (getHighFpsOffsets: 9.6/7.0 ms late+early, 8.6/8.0 ms
     # earlyGl at 120 Hz — clean 2-frame 16.6 ms pipeline). Hosts already on durations (One UI 8+) or with
     # valid non-colliding phase offsets are untouched. ONEOS_GUEST_SF_PHASE_FIX=0 leaves One UI's values.
+    _sfp=$(getprop ro.surface_flinger.vsync_sf_event_phase_offset_ns)
     if [ "${ONEOS_GUEST_SF_LOW_LATENCY:-1}" = 1 ] && [ "${ONEOS_GUEST_SF_PHASE_FIX:-1}" = 1 ] &&
        grep -qE 'fps=1(19|20)\.' "$STAGE/display_host.txt" 2>/dev/null &&
        [ "$(getprop debug.sf.use_phase_offsets_as_durations)" != 1 ] &&
-       [ "$(getprop ro.surface_flinger.vsync_sf_event_phase_offset_ns)" = -1 ] &&
+       { [ -z "$_sfp" ] || [ "$_sfp" = -1 ]; } &&
        [ "$(getprop debug.sf.high_fps_late_sf_phase_offset_ns)" = 100000 ]; then
         for kv in \
             ro.surface_flinger.vsync_event_phase_offset_ns=2000000 \
