@@ -56,6 +56,9 @@ selected() {
         STORE_ONLY=1
         return 0
     fi
+    if grep -q -E '"set": *"nothing-a15"' "$STAGE/session/current.json" 2>/dev/null && [ ! -f "$STAGE/gmssystem_payload.img" ]; then
+        return 0
+    fi
     grep -q -E ' (oplus|miui)-services_patched.jar$' "$STAGE/guards.txt" 2>/dev/null && [ ! -f "$STAGE/gmssystem_payload.img" ]
 }
 # No links anywhere below the cache, a guest-planted link to host data included.
