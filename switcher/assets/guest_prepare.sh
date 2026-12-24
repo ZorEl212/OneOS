@@ -2605,7 +2605,7 @@ BL_LIGHTS=0
 case "$(head -n 1 "$STAGE/data/oneos_bl_usc" 2>/dev/null)" in
     false) BL_LIGHTS=1 ;;
     true) BL_LIGHTS=0 ;;
-    *) case "$(getprop ro.product.model)" in SM-A155*|SM-A156*|SM-A165*|SM-A166*|SM-A175*|SM-A176*|SM-A245*|SM-A266*|SM-A346*|SM-A356*) BL_LIGHTS=1 ;; esac ;;
+    *) case "$(getprop ro.product.model)" in SM-A155*|SM-A156*|SM-A165*|SM-A166*|SM-A175*|SM-A176*|SM-A245*|SM-A266*|SM-A346*|SM-A356*|SM-G991*) BL_LIGHTS=1 ;; esac ;;
 esac
 case "${ONEOS_GUEST_BL_LIGHTS:-}" in 0|1) BL_LIGHTS=$ONEOS_GUEST_BL_LIGHTS ;; esac
 # The curve by the lights HAL's scale: not for HyperOS or OriginOS (their own brightness code).
@@ -6494,9 +6494,10 @@ fi
 # the same points scaled to its panel (the Fold's put the slider's top at two thirds of its normal maximum).
 BR_APK=OneOSBrightnessRange.apk
 BR_BM=$(grep 'DisplayDeviceInfo{' "$STAGE/display_modes_host.log" 2>/dev/null | sed -n 's/.*brightnessMaximum \([0-9.]*\).*/\1/p' | head -n 1)
-if [ "$TAB_S9_FE_HOST" = 1 ] && awk -v m="$BR_BM" 'BEGIN { exit !(m + 0 > 0 && m + 0 < 1.5) }'; then
-    # LCD panels (e.g. Galaxy Tab S9 FE: brightnessMaximum 1.176, max 300) map 0..1 across
-    # their full range already; the OLED range overlays would cap them to 19-30% brightness.
+if awk -v m="$BR_BM" 'BEGIN { exit !(m + 0 > 0 && m + 0 < 1.5) }'; then
+    # Panels whose One UI brightnessMaximum is <= 1.5 (e.g. Galaxy S21 1.0, Tab S9 FE 1.176)
+    # map 0..1 across their full range already; the 3.4/5.0 OLED range overlays would cap
+    # them to 20-30% brightness.
     BR_APK=""
 elif [ "$BL_LIGHTS" = 1 ]; then
     # A lights-HAL panel (0.5.57, A15 9eecc45a): the image's own range, whose 1.0 is node 255, One UI's slider top.

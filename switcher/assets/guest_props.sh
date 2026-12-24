@@ -2034,6 +2034,9 @@ ro.miui.backdrop_sampling_enabled=true"
         1) BHA=1 ;;
         0) BHA=0 ;;
         *) [ "$(getprop ro.soc.manufacturer)" = Mediatek ] && BHA=1 || BHA=0
+           # Galaxy S21 (o1q): composer has useSurfaceControl=false; forcing composer brightness skips
+           # LightsService and OneOSSamsungBacklight (0..459 extended brightness) on Nothing/ColorOS images.
+           [ "${ONEOS_PROFILE:-}" = o1q ] && BHA=1
            # 0.5.79 test 8: not the Galaxy A34 (Dimensity 1080), whose composer takes the brightness: with the forced call
            # skipped (0.5.77 on) the slider went to the lights HAL, which left the panel node at 0 whatever it said
            # (Axryed R3753: "worked on 0.5.76", dead from a fresh restart), and the fingerprint's composer boost was off.
